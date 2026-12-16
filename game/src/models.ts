@@ -1,5 +1,5 @@
 // Character models built from simple shapes. Each character has its own outfit.
-// Units: 1 = 1 game pixel; a survivor is about 60 tall, a hunter about 1.35x that.
+// Units: 1 = 1 game pixel; a survivor is about 51 tall (3 heads), a hunter about 1.35x that.
 import * as THREE from 'three';
 import { charById } from './characters';
 
@@ -39,9 +39,9 @@ export function buildCharacter(charId: string): THREE.Group {
     g.add(pivot);
     return pivot;
   };
-  // Proportions: about 3.5 heads tall (head 17 units, whole figure about 60).
-  limb('legL', -4.5, 18, 16, 3.4, dark);
-  limb('legR', 4.5, 18, 16, 3.4, dark);
+  // Proportions: 3 heads tall (head 17 units, whole figure about 51 without hats).
+  limb('legL', -4.5, 18, 7.5, 3.4, dark);
+  limb('legR', 4.5, 18, 7.5, 3.4, dark);
   const torso = mesh(new THREE.CapsuleGeometry(9.5, 14, 4, 12), outfit, 0, 27, 0);
   g.add(torso);
   const armL = limb('armL', -11.5, 35, 12, 2.8, outfit);
@@ -157,8 +157,8 @@ export function buildCharacter(charId: string): THREE.Group {
       break;
     }
   }
-  // Longer legs: lift everything above the hips so the figure is about 3.5 heads tall.
-  for (const c of g.children) c.position.y += 4;
+  // Short legs: lower everything so the feet stay on the ground and the figure is 3 heads tall.
+  for (const c of g.children) c.position.y -= 4.5;
   root.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; } });
   return root;
 }

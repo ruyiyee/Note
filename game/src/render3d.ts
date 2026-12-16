@@ -265,16 +265,16 @@ export class Renderer3D {
     const shield = new THREE.Mesh(new THREE.SphereGeometry(26, 16, 10), new THREE.MeshBasicMaterial({ color: 0x9ad7ff, transparent: true, opacity: 0.18, depthWrite: false }));
     shield.position.y = 26; shield.visible = false;
     const label = canvasSprite(p.name, hunter ? '#ff9a9a' : '#ffffff', 0.8);
-    label.position.y = hunter ? 98 : 74;
+    label.position.y = hunter ? 88 : 66;
     const marker = dotSprite(hunter ? '#ff4a4a' : '#7fd1ff');
-    marker.position.y = hunter ? 116 : 92;
+    marker.position.y = hunter ? 106 : 84;
     // Silhouette that only shows where walls or props hide the character.
     const ghostMat = new THREE.MeshBasicMaterial({ color: hunter ? 0xff5a5a : 0x9fe0ff, transparent: true, opacity: 0.45, depthWrite: false, depthFunc: THREE.GreaterDepth });
     const ghost = new THREE.Group();
-    const gb = new THREE.Mesh(new THREE.CapsuleGeometry(11 * s, 20 * s, 4, 8), ghostMat);
-    gb.position.y = 22 * s;
+    const gb = new THREE.Mesh(new THREE.CapsuleGeometry(11 * s, 16 * s, 4, 8), ghostMat);
+    gb.position.y = 18 * s;
     const gh = new THREE.Mesh(new THREE.SphereGeometry(9 * s, 10, 8), ghostMat);
-    gh.position.y = 46 * s;
+    gh.position.y = 39 * s;
     ghost.add(gb, gh);
     // Slightly larger than the body, so the body itself never counts as "in front of" it.
     ghost.scale.setScalar(1.2);
@@ -411,7 +411,7 @@ export class Renderer3D {
       const swing = p.act?.kind === 'windup' ? Math.min(1, p.act.t / p.act.dur) : p.act?.kind === 'wipe' || p.act?.kind === 'miss' ? 1 : 0;
       // A model file, once loaded, replaces the built-in figure.
       if (!a.custom) {
-        const cm = customModel(p.char, p.role === 'hunter' ? 81 : 60);
+        const cm = customModel(p.char, p.role === 'hunter' ? 70 : 52);
         if (cm) { a.body.remove(a.body.children[0]); a.body.add(cm.object); a.custom = cm; }
       }
       if (a.custom) {
