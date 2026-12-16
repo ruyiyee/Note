@@ -1,0 +1,25 @@
+{
+  "name": "hunt-game",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "peer-server": "node tests/e2e/peer-server.cjs"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "peer": "^1.0.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

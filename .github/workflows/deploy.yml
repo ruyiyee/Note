@@ -19,12 +19,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            game/package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
       - run: cp dist/index.html dist/404.html
+      # The game (game/) is a separate app, published at /<repo>/game/.
+      - run: npm ci && npm test && npm run build
+        working-directory: game
+      - run: cp -r game/dist dist/game
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
