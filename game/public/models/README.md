@@ -9,14 +9,14 @@ Put a 3D model here to replace a character's built-in figure:
    a clip whose name contains `idle`, one with `walk` or `run`, and one with `attack`, `slash` or `punch`.
 
 The model should face forward along +Z (the glTF default) and stand on the ground at y = 0.
-The game scales it to the right height (survivors about 60 units, hunters about 80).
+The game scales it to the right height (survivors about 52 units, hunters about 70).
 Characters without a file keep the built-in figure.
 
 ## Making realistic gothic characters with free tools
 
 These steps run in the browser on any computer. They are a recipe, not something the game does for you.
 
-1. **Concept picture.** Make one front-view picture per character with a free image generator. Ask for: *full body, front view, standing in a T-pose, plain grey background, about 3.5 heads tall, gothic Victorian outfit, realistic materials, dark and moody*, plus the character's look (for example *Doctor: white coat stained red, leather bag, round glasses*). Use your own descriptions; don't name or upload characters from other games.
+1. **Concept picture.** Make one front-view picture per character with a free image generator. Ask for: *full body, front view, standing in a T-pose, plain grey background, about 3 heads tall (big head, short body), gothic Victorian outfit, realistic materials, dark and moody*, plus the character's look (for example *Doctor: white coat stained red, leather bag, round glasses*). Use your own descriptions; don't name or upload characters from other games.
 2. **Picture → 3D model.** Upload the picture to one of these:
    - **TRELLIS.2** by Microsoft (free demo on Hugging Face, MIT licence, no account; a daily limit on use). Download the `.glb`.
    - **Meshy** free plan (account needed): 100 credits and 10 downloads a month, Meshy 6 Lite only. Free models are CC BY 4.0, so credit Meshy in the game's README.
