@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { configDefaults } from 'vitest/config';
 
 // BASE_PATH is set by the GitHub Pages workflow to "/<repo>/".
 const base = process.env.BASE_PATH || '/';
@@ -30,9 +31,12 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
+        // The game in game/ is a separate app served from /<repo>/game/.
+        navigateFallbackDenylist: [/\/game(\/|$)/],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
     }),
   ],
-  test: { environment: 'node' },
+  // game/ has its own package and tests.
+  test: { environment: 'node', exclude: [...configDefaults.exclude, 'game/**'] },
 } as any);

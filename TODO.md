@@ -1,6 +1,6 @@
 # TODO / status
 
-_Last updated: 2026-11-16 (navy and pink theme, drawing tools, pages)_
+_Last updated: 2026-12-16 (game added in `game/`)_
 
 ## Done
 - [x] Supabase schema with RLS on every table, private storage bucket, version-history trigger, account-deletion RPC, ping RPC (`0001_init.sql`); `items` table + `cards.notes` (`0002_items_and_card_notes.sql`); version history every 30 min per visit, earlier visits compacted to one (`0003_version_history_per_visit.sql`, user must run it)
@@ -35,6 +35,7 @@ _Last updated: 2026-11-16 (navy and pink theme, drawing tools, pages)_
 - [x] `node tests/e2e/smoke.cjs` against a simulated Supabase API: folder → notebook → note, highlight + drawing saved, links not created, no Summary item, PDF export content (note + notebook), search, tasks, calendar entry, vocabulary add + review, phone-sized second device receives note and drawing, no horizontal overflow, offline edit syncs on reconnect, reload persistence, no console errors
 - [x] `node tests/e2e/drawing.cjs`: draw, partial erase with unchanged stroke width, undo/redo of erase, lasso move + delete + undo, zoom, three pages + go to page 3, full width (878px → 1440px), autosave to server, strokes and pages intact after reload, PDF content
 - [x] Live checks on the real project (2026-11-16): site loads, service worker active, anon cannot read or insert rows, anon cannot call `delete_my_account`, storage bucket not public
+- [x] Game in `game/` (2026-12-16): notes `npm test` (27) and `npx tsc --noEmit` pass with the new test exclusion; `npm run smoke` passes; served at a `/note/` path, the notes service worker controls `/note/` and `/note/game/` still opens the game. Game checks are listed in `game/README.md` (24 unit tests, practice on both maps, 3-browser multiplayer, hunter wake-up, model loading)
 - [ ] **Not yet verified signed-in on the real project:** real sign-up/login, real cross-device sync, attachment upload to Storage, version history rows, account deletion, second user cannot see first user's rows
 
 ## Next priorities
@@ -48,6 +49,7 @@ _Last updated: 2026-11-16 (navy and pink theme, drawing tools, pages)_
 8. Drawing undo history is per open note (not kept after closing the note); the note itself is versioned server-side
 
 ## Known issues / limitations
+- `npm run smoke` can keep running after the check finishes: `kill %1` does not stop the preview server under `sh`, so stop it by hand (the result is printed before that)
 - Attachments and version history need a connection
 - PDF export depends on the browser's print dialog ("Save as PDF")
 - Conflicts are last-write-wins per note (older text recoverable from version history)
