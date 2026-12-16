@@ -1,5 +1,5 @@
 import './style.css';
-import { Session, LobbySeat } from './session';
+import { Session, LobbySeat, MAX_PLAYERS } from './session';
 import { charsFor, charById, Role } from './characters';
 import { normalizeCode } from './net';
 import { MAPS } from './maps';
@@ -112,7 +112,7 @@ function renderLobby() {
       </header>
       <div class="cols">
         <section>
-          <h3>Players (${L.seats.length}/4)</h3>
+          <h3>Players (${L.seats.length}/${MAX_PLAYERS})</h3>
           <ul class="seats">${L.seats.map(seatRow).join('')}</ul>
           ${s.isHost ? `<div class="row"><button id="addS">+ Bot survivor</button><button id="addH">+ Bot hunter</button></div>` : ''}
           <div class="row map"><span>Map</span>${s.isHost

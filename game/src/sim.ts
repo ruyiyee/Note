@@ -13,7 +13,9 @@ export const T = {
   palletDrop: 0.3, palletBreak: 2.0, palletStun: 2.5,
   pickup: 0.9, cageTime: 0.8, cageFirst: 90, cageSecond: 40, rescue: 6, borrowed: 6,
   healInjured: 10, healDowned: 12, decode: 70, gate: 18,
-  botHunterSpeed: 0.85, // computer hunters are a little slower so practice games are fair
+  // Computer hunters are a little slower so practice games are fair; against 3 or 4 survivors
+  // they need more speed (index = survivors at the start).
+  botHunterSpeed: [0.85, 0.85, 0.85, 0.88, 0.92],
   struggleFree: 2.5, mash: 0.035,
   calibDur: 1.4, calibZone: 0.14, calibFail: 0.03, calibBonus: 0.01,
   interactR: 58, noiseR: 900,
@@ -165,7 +167,7 @@ export function speedOf(g: Game, p: Player): number {
   if (p.role === 'hunter') {
     let s = p.carrying >= 0 ? T.hunterCarry : T.hunter;
     const k = p.act?.kind;
-    if (p.bot) s *= T.botHunterSpeed;
+    if (p.bot) s *= T.botHunterSpeed[Math.min(g.survivorsAtStart, T.botHunterSpeed.length - 1)];
     if (k === 'windup') s *= 1.25;
     else if (k === 'wipe') s *= 0.3;
     else if (k === 'miss') s *= 0.5;

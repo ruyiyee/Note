@@ -11,7 +11,7 @@ import { hostRoom, joinRoom, Link, HostNet, PROTOCOL } from './net';
 export interface LobbySeat extends Seat { human: boolean }
 export interface Lobby { code: string; seats: LobbySeat[]; mapId: string; inGame: boolean }
 
-export const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 5; // 1 hunter + 4 survivors
 const TICK = 1 / 60;
 const SNAP_EVERY = 3; // 20 snapshots per second
 const INTERP_DELAY = 0.1;
@@ -163,7 +163,7 @@ export class Session {
           const bot = [...this.lobby.seats].reverse().find(x => x.bot && x.role === 'survivor');
           if (bot) this.lobby.seats = this.lobby.seats.filter(x => x !== bot);
         }
-        if (this.lobby.seats.length >= MAX_PLAYERS) { link.send({ t: 'reject', reason: 'That room is full (4 players).' }); setTimeout(() => link.close(), 500); return; }
+        if (this.lobby.seats.length >= MAX_PLAYERS) { link.send({ t: 'reject', reason: `That room is full (${MAX_PLAYERS} players).` }); setTimeout(() => link.close(), 500); return; }
         id = this.nextSeatId++;
         const hasHunter = this.lobby.seats.some(x => x.role === 'hunter');
         const role: Role = hasHunter ? 'survivor' : 'hunter';
@@ -265,7 +265,7 @@ export class Session {
     const sv = this.lobby.seats.filter(s => s.role === 'survivor').length;
     if (h !== 1) return 'Needs exactly one hunter (add a bot hunter if nobody wants to be it).';
     if (sv < 1) return 'Needs at least one survivor.';
-    if (sv > 3) return 'At most three survivors.';
+    if (sv > MAX_PLAYERS - 1) return 'At most four survivors.';
     return '';
   }
 

@@ -1,6 +1,6 @@
 # TODO / status
 
-_Last updated: 2026-12-16 (game added in `game/`)_
+_Last updated: 2026-12-16 (game: 4 survivors, bigger maps)_
 
 ## Done
 - [x] Supabase schema with RLS on every table, private storage bucket, version-history trigger, account-deletion RPC, ping RPC (`0001_init.sql`); `items` table + `cards.notes` (`0002_items_and_card_notes.sql`); version history every 30 min per visit, earlier visits compacted to one (`0003_version_history_per_visit.sql`, user must run it)
@@ -36,6 +36,7 @@ _Last updated: 2026-12-16 (game added in `game/`)_
 - [x] `node tests/e2e/drawing.cjs`: draw, partial erase with unchanged stroke width, undo/redo of erase, lasso move + delete + undo, zoom, three pages + go to page 3, full width (878px → 1440px), autosave to server, strokes and pages intact after reload, PDF content
 - [x] Live checks on the real project (2026-11-16): site loads, service worker active, anon cannot read or insert rows, anon cannot call `delete_my_account`, storage bucket not public
 - [x] Game in `game/` (2026-12-16): notes `npm test` (27) and `npx tsc --noEmit` pass with the new test exclusion; `npm run smoke` passes; served at a `/note/` path, the notes service worker controls `/note/` and `/note/game/` still opens the game. Game checks are listed in `game/README.md` (24 unit tests, practice on both maps, 3-browser multiplayer, hunter wake-up, model loading)
+- [x] Game update (2026-12-16): up to 4 survivors (5 players), both maps 4× the area with new landmarks; game unit tests (25), practice on both maps, 3-browser and 5-browser multiplayer, hunter wake-up and landmark screenshots pass
 - [ ] **Not yet verified signed-in on the real project:** real sign-up/login, real cross-device sync, attachment upload to Storage, version history rows, account deletion, second user cannot see first user's rows
 
 ## Next priorities
