@@ -41,7 +41,7 @@ export class HUD {
     this.el.innerHTML = `
       <div class="hud-top"></div>
       <div class="hud-team"></div>
-      <canvas class="hud-mini" width="220" height="160"></canvas>
+      <canvas class="hud-mini" width="250" height="180"></canvas>
       <div class="hud-heart"></div>
       <div class="hud-toasts"></div>
       <canvas class="hud-calib" width="160" height="160"></canvas>
@@ -206,7 +206,7 @@ export class HUD {
       x.fillStyle = 'rgba(10,12,24,0.85)'; x.fillRect(0, 0, W, H);
       for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) {
         const ch = tileAt(m, tx, ty);
-        const col = ch === '#' ? '#8a8094' : ch === 'T' ? '#2f5d3a' : ch === 'W' ? '#c0a080' : ch === ' ' ? '' : ch === 'E' ? '#d7c27a' : '#2b3a2e';
+        const col = ch === '#' ? '#8a8094' : ch === 'K' || ch === 'O' ? '#5a4a66' : ch === 'T' ? '#2f5d3a' : ch === 'W' ? '#c0a080' : ch === ' ' ? '' : ch === 'E' ? '#d7c27a' : '#2b3a2e';
         if (!col) continue;
         x.fillStyle = col;
         x.fillRect(tx * TILE * s, ty * TILE * s, TILE * s + 0.5, TILE * s + 0.5);

@@ -78,7 +78,7 @@ tests/                    vitest unit tests; tests/e2e/*.cjs browser tests with 
 
 ## The game in `game/`
 
-`game/` holds **Last Signal**, a separate browser game (1 hunter vs 1–3 survivors, peer-to-peer multiplayer). It has its own `package.json`, tests and [README](game/README.md), and shares no code with the notes app. Three things in the repository root know about it:
+`game/` holds **Last Signal**, a separate browser game (1 hunter vs 1–4 survivors, peer-to-peer multiplayer). It has its own `package.json`, tests and [README](game/README.md), and shares no code with the notes app. Three things in the repository root know about it:
 
 - `.github/workflows/deploy.yml` builds and tests it, then publishes it at `/<repo>/game/` next to the notes app.
 - `vite.config.ts` tells the notes service worker not to answer `/game/` pages (`navigateFallbackDenylist`), so the game still loads after the notes app has been opened.

@@ -29,10 +29,10 @@ describe('maps', () => {
     describe(src.name, () => {
       const m = parseMap(src);
       it('has the pieces a game needs', () => {
-        expect(m.radios.length).toBe(7);
+        expect(m.radios.length).toBe(11);
         expect(m.gates.length).toBe(2);
         expect(m.cages.length).toBeGreaterThanOrEqual(3);
-        expect(m.survivorSpawns.length).toBe(4);
+        expect(m.survivorSpawns.length).toBeGreaterThanOrEqual(4);
         expect(m.hatchSpots.length).toBeGreaterThan(0);
         expect(m.windows.length).toBeGreaterThan(5);
         expect(m.pallets.length).toBeGreaterThan(5);
@@ -65,6 +65,15 @@ describe('rules', () => {
     expect(createGame(map, seats(1)).required).toBe(2);
     expect(createGame(map, seats(2)).required).toBe(4);
     expect(createGame(map, seats(3)).required).toBe(5);
+    expect(createGame(map, seats(4)).required).toBe(6);
+  });
+
+  it('four survivors start in four different places', () => {
+    for (const src of MAPS) {
+      const g = createGame(parseMap(src), seats(4), 3);
+      const spots = new Set(g.players.filter(p => p.role === 'survivor').map(p => `${p.x},${p.y}`));
+      expect(spots.size).toBe(4);
+    }
   });
 
   it('two hits knock a survivor down, then pickup and cage', () => {
@@ -348,7 +357,8 @@ describe('snapshots', () => {
       expect(c.act?.kind).toBe(p.act?.kind);
       if (p.act) expect(c.act!.dur).toBe(p.act.dur);
     }
-    expect(client.radios.map(r => r.prog.toFixed(2))).toEqual(host.radios.map(r => r.prog.toFixed(2)));
+    // Snapshots round numbers to 3 decimals.
+    client.radios.forEach((r, i) => expect(Math.abs(r.prog - host.radios[i].prog)).toBeLessThan(0.001));
     expect(client.time).toBeCloseTo(host.time, 2);
   });
   it('the hunter cannot move before waking up', () => {
@@ -366,7 +376,7 @@ describe('snapshots', () => {
 describe('bots', () => {
   it('all-bot games finish with a result within 10 minutes', () => {
     const outcomes: string[] = [];
-    for (const n of [1, 2, 3]) for (const seed of [1, 2, 3, 4]) {
+    for (const n of [1, 2, 3, 4]) for (const seed of [1, 2, 3, 4]) {
       const g = createGame(map, seats(n), seed);
     g.time = 11; // past the hunter's wake-up delay
       run(g, 600);
@@ -374,5 +384,5 @@ describe('bots', () => {
       outcomes.push(`${n}:${g.result!.winner}@${g.time.toFixed(0)}s`);
     }
     console.log(outcomes.join(' '));
-  }, 60000);
+  }, 120000);
 });
