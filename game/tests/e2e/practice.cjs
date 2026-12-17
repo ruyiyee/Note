@@ -19,8 +19,8 @@ const shots = __dirname + '/shots/';
   await page.screenshot({ path: shots + 'lobby.png' });
   const seats = await page.$$eval('.seat', els => els.length);
   if (seats !== 4) throw new Error('expected 4 seats, got ' + seats);
-  // Pick the Chameleon Actress and the map from MAP (default carnival).
-  await page.click('[data-char="actress"]');
+  // Pick the Magician and the map from MAP (default carnival).
+  await page.click('[data-char="magician"]');
   await page.selectOption('#map', process.env.MAP || 'carnival');
   await page.click('#start');
   await page.waitForSelector('.view3d');

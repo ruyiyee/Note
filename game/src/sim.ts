@@ -8,19 +8,24 @@ export const T = {
   run: 170, walk: 95, crawl: 40, hunter: 190, hunterCarry: 160,
   boostMul: 1.5, hitBoost: 2,
   vision: 560, bushHide: 100, terror: 380,
-  attackWindup: 0.3, attackRange: 62, attackArc: 1.05, wipe: 2.2, miss: 1.0,
+  attackWindup: 0.3, attackRange: 62, attackArc: 1.05, wipe: 2.5, miss: 1.5,
   vaultWin: 0.55, vaultPallet: 0.75, hunterVault: 1.2, hunterVaultCarry: 1.5,
   palletDrop: 0.3, palletBreak: 2.0, palletStun: 2.5,
-  pickup: 0.9, cageTime: 0.8, cageFirst: 90, cageSecond: 40, rescue: 6, borrowed: 6,
-  healInjured: 10, healDowned: 12, decode: 70, gate: 18,
+  pickup: 1, cageTime: 1, cageFirst: 90, cageSecond: 40, rescue: 3, borrowed: 6,
+  healInjured: 8, healDowned: 10, decode: 70, gate: 18,
   // Computer hunters are a little slower so practice games are fair; against 3 or 4 survivors
   // they need more speed (index = survivors at the start).
-  botHunterSpeed: [0.85, 0.85, 0.85, 0.88, 0.92],
+  botHunterSpeed: [0.8, 0.8, 0.85, 0.98, 1.1],
   struggleFree: 2.5, mash: 0.035,
   calibDur: 1.4, calibZone: 0.14, calibFail: 0.03, calibBonus: 0.01,
   interactR: 58, noiseR: 900,
-  quizR: 600, quizReveal: 1.5, quizSlow: 1.5, // pop quiz: what is left of a radio takes 1.5x as long
+  // Pop quiz: every survivor is revealed for 2 s; radios being repaired within quizR take 1.5x as long for what is left.
+  quizR: 600, quizReveal: 2, quizSlow: 1.5,
+  vanish: 3, // Magician: seconds invisible
+  ballast: 15, // Balloon Seller: seconds of slower cage, from when someone is put in
   hunterWake: 10, // survivors get a head start
+  // Roller coaster: px per second along the track, seconds it waits at each station, seats.
+  coasterSpeed: 330, coasterWait: 4, coasterSeats: 4,
 } as const;
 
 export type SState = 'free' | 'downed' | 'carried' | 'caged' | 'eliminated' | 'escaped';
@@ -42,7 +47,9 @@ export interface Player {
   x: number; y: number; f: number; r: number;
   state: SState; hp: number;
   act: Act | null;
-  boostT: number; invulnT: number; revealT: number; slowT: number; disguiseT: number; ballastT: number;
+  boostT: number; invulnT: number; revealT: number; slowT: number; vanishT: number; ballastT: number;
+  /** Seat on the roller coaster, or -1. */
+  ride: number;
   carrying: number; carriedBy: number;
   cage: number; cageCount: number; cageProg: number;
   struggle: number; healProg: number;
@@ -55,7 +62,7 @@ export interface Player {
 export interface Radio { id: number; x: number; y: number; tx: number; ty: number; prog: number; done: boolean; quiz: boolean }
 export interface Pallet { id: number; x: number; y: number; tx: number; ty: number; axis: 'x' | 'y'; state: 'up' | 'down' | 'broken' }
 export interface Win { id: number; x: number; y: number; tx: number; ty: number; axis: 'x' | 'y' }
-export interface Cage { id: number; x: number; y: number; tx: number; ty: number; occ: number }
+export interface Cage { id: number; x: number; y: number; tx: number; ty: number; occ: number; ballast: boolean }
 export interface Gate { id: number; lever: { x: number; y: number }; out: { x: number; y: number }; tiles: { tx: number; ty: number; x: number; y: number }[]; prog: number; open: boolean }
 export interface Ping { id: number; x: number; y: number; kind: string; t: number; to: 'hunter' | 'survivors' | 'all' }
 export interface Clock { id: number; x: number; y: number }
@@ -75,6 +82,40 @@ export interface Game {
   pings: Ping[]; clocks: Clock[]; robots: Robot[]; events: GEvent[];
   result: Result | null;
   nextId: number; seed: number; survivorsAtStart: number;
+  coaster: Coaster | null;
+}
+
+/** The roller coaster car. `pos` is the distance travelled along the loop of stations. */
+export interface Coaster { pos: number; wait: number; at: number; seats: number[] }
+
+/** Length of each track segment (station i to station i+1) and of the whole loop. */
+export function coasterTrack(m: MapData): { seg: number[]; total: number; start: number[] } {
+  const st = m.coaster;
+  const seg = st.map((a, i) => { const b = st[(i + 1) % st.length]; return Math.hypot(b.x - a.x, b.y - a.y); });
+  const start: number[] = [];
+  let total = 0;
+  for (const l of seg) { start.push(total); total += l; }
+  return { seg, total, start };
+}
+
+/** Where the car is on the map (x, y) and which way it faces. */
+export function coasterPoint(m: MapData, pos: number): { x: number; y: number; f: number } {
+  const st = m.coaster;
+  const { seg, total, start } = coasterTrack(m);
+  let d = ((pos % total) + total) % total;
+  let i = 0;
+  while (i < seg.length - 1 && d >= start[i + 1]) i++;
+  d -= start[i];
+  const a = st[i], b = st[(i + 1) % st.length];
+  const k = seg[i] ? d / seg[i] : 0;
+  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, f: Math.atan2(b.y - a.y, b.x - a.x) };
+}
+
+/** Seat positions in the car: two rows of two. */
+export function seatPoint(m: MapData, c: Coaster, seat: number): { x: number; y: number } {
+  const p = coasterPoint(m, c.pos);
+  const along = seat < 2 ? 12 : -12, side = seat % 2 ? 10 : -10;
+  return { x: p.x + Math.cos(p.f) * along - Math.sin(p.f) * side, y: p.y + Math.sin(p.f) * along + Math.cos(p.f) * side };
 }
 
 export interface Input {
@@ -108,10 +149,11 @@ export function createGame(map: MapData, seats: Seat[], seed = Date.now() & 0xff
     radios: map.radios.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, prog: 0, done: false, quiz: false })),
     pallets: map.pallets.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, axis: s.axis, state: 'up' })),
     windows: map.windows.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, axis: s.axis })),
-    cages: map.cages.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, occ: -1 })),
+    cages: map.cages.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, occ: -1, ballast: false })),
     gates: map.gates.map((d, i) => ({ id: i, lever: d.lever, out: d.out, tiles: d.tiles, prog: 0, open: false })),
     required: 0, decoded: 0, powered: false, hatch: null,
     pings: [], clocks: [], robots: [], events: [], result: null,
+    coaster: map.coaster.length >= 2 ? { pos: 0, wait: T.coasterWait, at: 0, seats: Array(T.coasterSeats).fill(-1) } : null,
     nextId: 1, seed, survivorsAtStart: 0,
   };
   const survivors = seats.filter(s => s.role === 'survivor');
@@ -125,7 +167,7 @@ export function createGame(map: MapData, seats: Seat[], seed = Date.now() & 0xff
       id: s.id, name: s.name, role: s.role, char: def.id, bot: s.bot, connected: true,
       x: sp.x, y: sp.y, f: 0, r: s.role === 'hunter' ? T.hunterR : T.survivorR,
       state: 'free', hp: 2, act: null,
-      boostT: 0, invulnT: 0, revealT: 0, slowT: 0, disguiseT: 0, ballastT: 0,
+      boostT: 0, invulnT: 0, revealT: 0, slowT: 0, vanishT: 0, ballastT: 0, ride: -1,
       carrying: -1, carriedBy: -1, cage: -1, cageCount: 0, cageProg: 0,
       struggle: 0, healProg: 0, calib: null, nextCalib: 5,
       running: false,
@@ -135,7 +177,7 @@ export function createGame(map: MapData, seats: Seat[], seed = Date.now() & 0xff
   }
   g.survivorsAtStart = survivors.length;
   // A lone survivor has no teammates to share the work, so needs fewer radios.
-  g.required = Math.min(g.radios.length, survivors.length === 1 ? 2 : survivors.length + 2);
+  g.required = Math.min(g.radios.length, survivors.length + 1);
   return g;
 }
 
@@ -185,6 +227,7 @@ export const walkMul = (p: Player) => (p.role === 'survivor' && p.state === 'fre
 export function canMove(p: Player, g?: Game): boolean {
   if (g && p.role === 'hunter' && g.time < T.hunterWake) return false;
   if (p.state === 'carried' || p.state === 'caged' || p.state === 'eliminated' || p.state === 'escaped') return false;
+  if (p.ride >= 0) return false;
   if (p.act && LOCKED.has(p.act.kind)) return false;
   return true;
 }
@@ -225,6 +268,14 @@ export function contextAction(g: Game, p: Player): Ctx | null {
     return null;
   }
   if (p.state !== 'free') return null;
+  const c = g.coaster;
+  if (c && p.ride >= 0) {
+    // On the coaster: get off at a station, or heal someone riding with you.
+    if (c.wait > 0) return { kind: 'leave', label: 'Get off the roller coaster', target: c.at };
+    const mate = g.players.find(o => o.id !== p.id && o.ride >= 0 && o.hp === 1 && o.state === 'free');
+    return mate ? { kind: 'heal', label: `Heal ${mate.name}`, target: mate.id } : null;
+  }
+  if (c && c.wait > 0 && dist(g.map.coaster[c.at], p) < 70 && c.seats.includes(-1)) return { kind: 'board', label: 'Ride the roller coaster', target: c.at };
   const caged = g.players.find(o => o.state === 'caged' && o.id !== p.id && dist(o, p) < T.interactR + 12);
   if (caged) return { kind: 'rescue', label: `Rescue ${caged.name}`, target: caged.id };
   const w = nearPassage(g.windows, p, 46);
@@ -252,6 +303,7 @@ export function canSee(g: Game, viewer: Player, target: Player): boolean {
   if (target.state === 'caged' || target.state === 'carried') return true;
   if (target.state === 'eliminated' || target.state === 'escaped') return false;
   if (viewer.role === target.role) return true;
+  if (viewer.role === 'hunter' && target.vanishT > 0) return false;
   if (viewer.role === 'hunter' && target.revealT > 0) return true;
   const d = dist(viewer, target);
   if (d > T.vision) return false;
@@ -297,7 +349,7 @@ export function step(g: Game, inputs: Map<number, Input>, dt: number): void {
     p.invulnT = Math.max(0, p.invulnT - dt);
     p.revealT = Math.max(0, p.revealT - dt);
     p.slowT = Math.max(0, p.slowT - dt);
-    p.disguiseT = Math.max(0, p.disguiseT - dt);
+    p.vanishT = Math.max(0, p.vanishT - dt);
     p.ballastT = Math.max(0, p.ballastT - dt);
     for (let i = 0; i < p.cd.length; i++) p.cd[i] = Math.max(0, p.cd[i] - dt);
   }
@@ -307,6 +359,8 @@ export function step(g: Game, inputs: Map<number, Input>, dt: number): void {
     if (!inPlay(p)) continue;
     stepPlayer(g, p, inp, dt);
   }
+
+  stepCoaster(g, dt);
 
   // Carried survivors ride on the hunter.
   for (const p of g.players) {
@@ -418,7 +472,6 @@ function stepPlayer(g: Game, p: Player, inp: Input, dt: number) {
   if (p.state === 'caged') return;
 
   // --- movement ---
-  const bx = p.x, by = p.y;
   if (canMove(p, g)) {
     const sp = speedOf(g, p);
     const solid = solidFor(g, p);
@@ -452,7 +505,7 @@ function stepPlayer(g: Game, p: Player, inp: Input, dt: number) {
       } else p.running = false;
     }
   } else p.running = false;
-  if (p.disguiseT > 0 && (Math.hypot(p.x - bx, p.y - by) > 0.5 || p.act || p.state !== 'free')) breakDisguise(g, p);
+  if (p.vanishT > 0 && p.state !== 'free') endVanish(g, p);
 
   if (p.state === 'downed') {
     if (pQ) useAbility(g, p, 0, inp);
@@ -489,6 +542,16 @@ function startContext(g: Game, p: Player, ctx: Ctx) {
     case 'break': setAct(p, 'break', T.palletBreak, ctx.target); break;
     case 'pickup': setAct(p, 'pickup', T.pickup, ctx.target); break;
     case 'cage': setAct(p, 'cage', T.cageTime, ctx.target); break;
+    case 'board': {
+      const c = g.coaster!;
+      const seat = c.seats.indexOf(-1);
+      if (seat < 0 || p.ride >= 0) break;
+      c.seats[seat] = p.id; p.ride = seat; p.act = null; p.calib = null;
+      const sp = seatPoint(g.map, c, seat); warpTo(g, p, sp.x, sp.y);
+      event(g, 'board', p.x, p.y, p.id);
+      break;
+    }
+    case 'leave': leaveCoaster(g, p); break;
     case 'decode': case 'heal': case 'rescue': case 'gate':
       if (p.act?.kind === ctx.kind && p.act.target === ctx.target) return;
       setAct(p, ctx.kind, Infinity, ctx.target);
@@ -568,13 +631,48 @@ function breakFree(g: Game, s: Player, h: Player | undefined, stunHunter = true)
   event(g, 'struggleFree', s.x, s.y, s.id);
 }
 
-function breakDisguise(g: Game, p: Player) {
-  p.disguiseT = 0;
-  event(g, 'undisguise', p.x, p.y, p.id);
+function stepCoaster(g: Game, dt: number) {
+  const c = g.coaster;
+  if (!c) return;
+  const { start, total } = coasterTrack(g.map);
+  if (c.wait > 0) c.wait = Math.max(0, c.wait - dt);
+  else {
+    const next = (c.at + 1) % start.length;
+    const target = next === 0 ? total : start[next];
+    const from = c.pos % total;
+    let to = from + T.coasterSpeed * dt;
+    if (to >= target) { to = target % total; c.at = next; c.wait = T.coasterWait; }
+    c.pos = to;
+  }
+  // Riders sit in their seats; anyone who is no longer free (or left the game) gives the seat back.
+  c.seats.forEach((id, i) => {
+    if (id < 0) return;
+    const p = byId(g, id);
+    if (!p || p.state !== 'free' || p.ride !== i) { c.seats[i] = -1; if (p) p.ride = -1; return; }
+    const sp = seatPoint(g.map, c, i);
+    p.x = sp.x; p.y = sp.y;
+  });
+}
+
+function leaveCoaster(g: Game, p: Player) {
+  const c = g.coaster;
+  if (!c || p.ride < 0) return;
+  const st = g.map.coaster[c.at];
+  c.seats[p.ride] = -1;
+  const a = (p.ride / T.coasterSeats) * Math.PI * 2;
+  const res = pushOut(st.x + Math.cos(a) * 24, st.y + Math.sin(a) * 24, p.r, solidFor(g, p));
+  p.ride = -1;
+  warpTo(g, p, res.x, res.y);
+  event(g, 'leave', p.x, p.y, p.id);
+}
+
+function endVanish(g: Game, p: Player) {
+  p.vanishT = 0;
+  event(g, 'reappear', p.x, p.y, p.id);
 }
 
 function hitSurvivor(g: Game, h: Player, s: Player) {
-  if (s.disguiseT > 0) breakDisguise(g, s);
+  if (s.vanishT > 0) endVanish(g, s);
   s.act = null; s.calib = null;
   s.healProg = 0;
   if (s.invulnT > 0 && s.invulnT < T.borrowed + 1) {
@@ -603,7 +701,7 @@ function finishAct(g: Game, p: Player, a: Act) {
       const fx = Math.cos(p.f), fy = Math.sin(p.f);
       let best: Player | null = null, bd = Infinity;
       for (const s of g.players) {
-        if (s.role !== 'survivor' || s.state !== 'free') continue;
+        if (s.role !== 'survivor' || s.state !== 'free' || s.ride >= 0) continue;
         const dx = s.x - p.x, dy = s.y - p.y;
         const d = Math.hypot(dx, dy);
         if (d > T.attackRange + s.r) continue;
@@ -647,6 +745,7 @@ function finishAct(g: Game, p: Player, a: Act) {
         if (s.cageCount >= 3) eliminate(g, s);
         else {
           s.cageProg = 0;
+          if (c.ballast) { c.ballast = false; s.ballastT = T.ballast; event(g, 'ballastOn', c.x, c.y, s.id); }
           event(g, 'caged', c.x, c.y, s.id);
           ping(g, 'caged', c.x, c.y, 'all', 3);
         }
@@ -768,9 +867,9 @@ function useAbility(g: Game, p: Player, slot: number, inp: Input) {
     }
     case 'popQuiz': {
       for (const o of g.players) {
-        if (o.role !== 'survivor' || !inPlay(o) || dist(o, p) > T.quizR) continue;
+        if (o.role !== 'survivor' || !inPlay(o)) continue;
         o.revealT = Math.max(o.revealT, T.quizReveal);
-        if (o.act?.kind === 'decode') { const r = g.radios[o.act.target]; if (r && !r.done) r.quiz = true; }
+        if (dist(o, p) <= T.quizR && o.act?.kind === 'decode') { const r = g.radios[o.act.target]; if (r && !r.done) r.quiz = true; }
       }
       for (const rb of g.robots) if (dist(rb, p) < T.quizR) { const r = g.radios[rb.radio]; if (r && !r.done) r.quiz = true; }
       event(g, 'quiz', p.x, p.y, p.id);
@@ -781,31 +880,21 @@ function useAbility(g: Game, p: Player, slot: number, inp: Input) {
       if (p.state === 'downed') { setAct(p, 'selfHeal', 6); used = true; }
       else if (p.state === 'free' && p.hp === 1) { setAct(p, 'selfHeal', 3); used = true; }
       break;
-    case 'popQuiz': {
-      for (const o of g.players) {
-        if (o.role !== 'survivor' || !inPlay(o) || dist(o, p) > T.quizR) continue;
-        o.revealT = Math.max(o.revealT, T.quizReveal);
-        if (o.act?.kind === 'decode') { const r = g.radios[o.act.target]; if (r && !r.done) r.quiz = true; }
-      }
-      for (const rb of g.robots) if (dist(rb, p) < T.quizR) { const r = g.radios[rb.radio]; if (r && !r.done) r.quiz = true; }
-      event(g, 'quiz', p.x, p.y, p.id);
-      used = true;
-      break;
-    }
-    case 'disguise': {
-      const moving = inp.px !== undefined ? !!inp.moving : (inp.mx !== 0 || inp.my !== 0);
-      if (p.state !== 'free' || p.act || moving) break;
-      p.disguiseT = 12;
-      event(g, 'disguise', p.x, p.y, p.id);
+    case 'vanish': {
+      if (p.state !== 'free' || p.vanishT > 0) break;
+      p.vanishT = T.vanish;
+      event(g, 'vanish', p.x, p.y, p.id);
       used = true;
       break;
     }
     case 'ballast': {
+      // Tie a sandbag to the nearest cage: the next survivor put in it (or the one in it now) rises at half speed.
       if (p.state !== 'free') break;
-      const t = g.players.filter(o => o.state === 'caged' && dist(o, p) < 260).sort((a, b) => dist(a, p) - dist(b, p))[0];
-      if (!t) break;
-      t.ballastT = 15;
-      event(g, 'ballast', t.x, t.y, t.id);
+      const c = g.cages.filter(x => !x.ballast && dist(x, p) < 260).sort((a, b) => dist(a, p) - dist(b, p))[0];
+      if (!c) break;
+      const t = c.occ >= 0 ? byId(g, c.occ) : undefined;
+      if (t && t.state === 'caged') { t.ballastT = T.ballast; event(g, 'ballastOn', c.x, c.y, t.id); }
+      else { c.ballast = true; event(g, 'ballast', c.x, c.y, p.id); }
       used = true;
       break;
     }

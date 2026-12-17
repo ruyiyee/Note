@@ -17,6 +17,11 @@ interface Mem {
   fleeUntil: number;
   target: number;
   swingA: number;
+  /** Station where the bot got on the roller coaster. */
+  boardedAt: number;
+  /** Seconds spent next to a wounded teammate without the heal starting, and who to leave alone until when. */
+  mendStuck: number;
+  skipMend: Map<number, number>;
 }
 
 const mems = new WeakMap<Game, Map<number, Mem>>();
@@ -26,7 +31,7 @@ function mem(g: Game, id: number): Mem {
   if (!m) { m = new Map(); mems.set(g, m); }
   let s = m.get(id);
   if (!s) {
-    s = { inp: emptyInput(), path: [], goalKey: '', replan: 0, lastPos: { x: 0, y: 0, t: 0 }, pressT: 0, mashT: 0, calibDone: -1, wander: null, chase: null, fleeTo: null, fleeUntil: -1, target: -1, swingA: 0 };
+    s = { inp: emptyInput(), path: [], goalKey: '', replan: 0, lastPos: { x: 0, y: 0, t: 0 }, pressT: 0, mashT: 0, calibDone: -1, wander: null, chase: null, fleeTo: null, fleeUntil: -1, target: -1, swingA: 0, boardedAt: -1, mendStuck: 0, skipMend: new Map() };
     m.set(id, s);
   }
   return s;
@@ -143,17 +148,33 @@ function survivorBot(g: Game, p: Player, m: Mem) {
   if (h && h.state === 'free' && g.time > T.hunterWake && (dist(h, p) < 220 || (dist(h, p) < 330 && toward && (canSee(g, p, h) || dist(h, p) < T.terror)))) m.fleeUntil = g.time + 2.5;
   // Keep running for a moment once started, so the bot does not flip between running and working.
   const seesHunter = h && h.state === 'free' && g.time < m.fleeUntil && dist(h, p) < 420;
-  if (p.disguiseT > 0 && h && dist(h, p) > 70) { stop(m); return; }
+  // Roller coaster: ride to the next station, then get off.
+  const c = g.coaster;
+  if (c && p.ride >= 0) {
+    stop(m);
+    if (c.wait > 0 && c.at !== m.boardedAt && m.pressT <= 0) { inp.nInteract++; m.pressT = 0.5; }
+    return;
+  }
+  // Running from the hunter past a waiting car: jump on.
+  if (c && seesHunter && h && c.wait > 0.6 && c.seats.includes(-1) && dist(g.map.coaster[c.at], p) < 70 && dist(h, p) > 60 && m.pressT <= 0) {
+    stop(m); inp.nInteract++; m.pressT = 0.5; m.boardedAt = c.at; return;
+  }
   if (seesHunter && h) {
-    if (p.char === 'actress' && p.cd[0] <= 0 && !p.act && dist(h, p) > 160) { stop(m); inp.nQ++; return; }
+    // The Magician vanishes when the hunter gets close.
+    if (p.char === 'magician' && p.cd[0] <= 0 && p.charges[0] !== 0 && p.vanishT <= 0 && dist(h, p) < 200) inp.nQ++;
     flee(g, p, m, h);
     return;
   }
   m.fleeTo = null;
   // Rescue a caged teammate when the hunter is not camping the cage.
   const caged = g.players.find(o => o.state === 'caged' && o.id !== p.id && (!h || dist(h, o) > 220) && o.cageProg > 0.15);
-  const anyCaged = g.players.find(o => o.state === 'caged' && o.id !== p.id && dist(o, p) < 250);
-  if (p.char === 'balloon' && anyCaged && p.cd[0] <= 0 && anyCaged.ballastT <= 0) inp.nQ++;
+  // Balloon Seller: sandbag a cage with a teammate in it, or the empty cage the hunter is carrying someone to.
+  if (p.char === 'balloon' && p.cd[0] <= 0) {
+    const anyCaged = g.players.find(o => o.state === 'caged' && o.id !== p.id && dist(o, p) < 250 && o.ballastT <= 0);
+    const carrying = h && h.carrying >= 0;
+    const near = g.cages.filter(c => !c.ballast && c.occ < 0 && dist(c, p) < 250).sort((a, b) => dist(a, p) - dist(b, p))[0];
+    if (anyCaged || (carrying && near && !g.cages.some(c => c.occ < 0 && dist(c, p) < dist(near, p)))) inp.nQ++;
+  }
   if (caged && !g.players.some(o => o.id !== p.id && o.act?.kind === 'rescue')) {
     goTo(g, p, m, besideOf(g, p, caged), 'rescue' + caged.id);
     if (dist(caged, p) < T.interactR) { stop(m); inp.interact = true; }
@@ -162,6 +183,23 @@ function survivorBot(g: Game, p: Player, m: Mem) {
   const downed = g.players.find(o => o.state === 'downed' && o.id !== p.id && (!h || dist(h, o) > 260));
   if (downed) {
     if (goTo(g, p, m, downed, 'heal' + downed.id) < 40) { stop(m); inp.interact = true; }
+    return;
+  }
+  // Someone is healing me: stand still until it is done.
+  if (p.hp === 1 && g.players.some(o => o.id !== p.id && o.act?.kind === 'heal' && o.act.target === p.id)) { stop(m); return; }
+  // Heal a wounded teammate nearby when the hunter is far away (one healer each).
+  const hunterFar = (o: { x: number; y: number }) => !h || h.state !== 'free' || dist(h, o) > 320;
+  const wounded = g.players
+    .filter(o => o.role === 'survivor' && o.id !== p.id && o.state === 'free' && o.hp === 1 && o.ride < 0 && dist(o, p) < 520 && hunterFar(o) && hunterFar(p)
+      && !g.players.some(x => x.id !== p.id && x.act?.kind === 'heal' && x.act.target === o.id) && (m.skipMend.get(o.id) ?? 0) < g.time)
+    .sort((a, b) => dist(a, p) - dist(b, p))[0];
+  if (wounded && !(p.hp === 1 && p.char !== 'doctor')) {
+    if (goTo(g, p, m, wounded, 'mend' + wounded.id) < 40) {
+      stop(m); inp.interact = true;
+      // Something else (a window, say) is taking the key press: give up on this one for a while.
+      if (p.act?.kind !== 'heal') { m.mendStuck += 1 / 60; if (m.mendStuck > 3) { m.skipMend.set(wounded.id, g.time + 15); m.mendStuck = 0; } }
+      else m.mendStuck = 0;
+    }
     return;
   }
   if (g.powered) {
@@ -281,7 +319,7 @@ function hunterBot(g: Game, p: Player, m: Mem) {
     return;
   }
   const downed = g.players.filter(o => o.state === 'downed').sort((a, b) => dist(a, p) - dist(b, p))[0];
-  const seen = g.players.filter(o => o.role === 'survivor' && o.state === 'free' && canSee(g, p, o) && (o.disguiseT <= 0 || dist(o, p) < 70)).sort((a, b) => dist(a, p) - dist(b, p));
+  const seen = g.players.filter(o => o.role === 'survivor' && o.state === 'free' && o.ride < 0 && canSee(g, p, o)).sort((a, b) => dist(a, p) - dist(b, p));
   // Stick with the current target unless another survivor is much closer.
   const current = seen.find(o => o.id === m.target);
   const visible = current && !(seen[0] && dist(seen[0], p) < dist(current, p) * 0.6) ? current : seen[0];

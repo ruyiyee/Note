@@ -38,7 +38,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log(
   assert(true, 'sixth player is turned away: ' + await extra.textContent('#menu .err'));
   await extra.context().close();
   // Each survivor picks a different character.
-  const chars = ['doctor', 'toymaker', 'actress', 'balloon'];
+  const chars = ['doctor', 'toymaker', 'magician', 'balloon'];
   for (let i = 0; i < 4; i++) await clients[i].click(`[data-char="${chars[i]}"]`);
   await sleep(800);
   assert(!(await host.$eval('#start', b => b.disabled)), 'host can start with 4 survivors');
@@ -46,7 +46,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log(
   for (const p of [host, ...clients]) await p.waitForSelector('.view3d', { timeout: 15000 });
   assert(true, 'game started in all five browsers');
   const req = await host.evaluate(() => window.__game.game.required);
-  assert(req === 6, 'six radios needed with four survivors (got ' + req + ')');
+  assert(req === 5, 'five radios needed with four survivors (got ' + req + ')');
   // Every survivor walks right for a moment; each one's move shows up on the host and on another client.
   const before = await host.evaluate(() => Object.fromEntries(window.__game.game.players.map(p => [p.name, p.x])));
   for (const p of clients) { await p.bringToFront(); await p.keyboard.down('KeyD'); }

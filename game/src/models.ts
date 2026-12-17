@@ -125,16 +125,21 @@ export function buildCharacter(charId: string): THREE.Group {
       g.add(key);
       break;
     }
-    case 'actress': {
-      // Long green dress, pink beret, a flowing scarf.
-      g.add(mesh(new THREE.SphereGeometry(8.8, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.9), mat(0x2a1a12), 0, 47.5, -1));
-      const beret = mesh(new THREE.SphereGeometry(8, 14, 8), accent, 2, 55, 0);
-      beret.scale.set(1.15, 0.4, 1.15);
-      g.add(beret);
-      g.add(mesh(new THREE.ConeGeometry(13, 22, 16, 1, true), outfit, 0, 12, 0));
-      const scarf = mesh(new THREE.TorusGeometry(6.5, 1.8, 6, 16).rotateX(Math.PI / 2), accent, 0, 39, 0);
-      g.add(scarf);
-      g.add(mesh(new THREE.BoxGeometry(3, 12, 1.4), accent, 4, 32, -7));
+    case 'magician': {
+      // Top hat with a gold band, a long cape with a gold lining, a white bow tie and a wand.
+      g.add(mesh(new THREE.CylinderGeometry(10.5, 10.5, 1.6, 16), mat(0x111111), 0, 54, 0));
+      g.add(mesh(new THREE.CylinderGeometry(6.5, 7, 13, 16), mat(0x111111), 0, 61, 0));
+      g.add(mesh(new THREE.CylinderGeometry(7.1, 7.1, 2.4, 16), accent, 0, 56.5, 0));
+      const cape = mesh(new THREE.CylinderGeometry(9, 15, 30, 14, 1, true, Math.PI * 0.6, Math.PI * 1.8), mat(0x1a1030, { side: THREE.DoubleSide }), 0, 24, -1);
+      g.add(cape);
+      g.add(mesh(new THREE.CylinderGeometry(9.6, 14.6, 28, 14, 1, true, Math.PI * 0.6, Math.PI * 1.8), mat(0x8a1a2a, { side: THREE.DoubleSide }), 0, 24, -0.6));
+      g.add(mesh(new THREE.BoxGeometry(6, 2.4, 1.5), mat(0xffffff), 0, 39, 8.5));
+      const wand = new THREE.Group();
+      wand.add(mesh(new THREE.CylinderGeometry(0.8, 0.8, 14, 6), mat(0x111111), 0, -6, 0));
+      wand.add(mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.5, 6), mat(0xffffff), 0, -14, 0));
+      wand.position.set(0, -12, 2);
+      wand.rotation.x = 0.9;
+      armR.add(wand);
       break;
     }
     case 'balloon': {

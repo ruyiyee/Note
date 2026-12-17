@@ -101,7 +101,7 @@ function renderLobby() {
       <div class="portrait"><span></span></div>
       <div class="cn">${esc(c.name)}</div>
       <div class="cb">${esc(c.blurb)}</div>
-      ${c.abilities.map(a => `<div class="ca"><kbd>${a.key}</kbd> <b>${esc(a.name)}</b> — ${esc(a.desc)} <span class="cdl">${a.charges ? 'Once per game' : `Recharge ${a.cd}s`}</span></div>`).join('')}
+      ${c.abilities.map(a => `<div class="ca"><kbd>${a.key}</kbd> <b>${esc(a.name)}</b> — ${esc(a.desc)} <span class="cdl">${a.charges === 1 ? 'Once per game' : a.charges ? `${a.charges} times per game, recharge ${a.cd}s` : `Recharge ${a.cd}s`}</span></div>`).join('')}
     </button>`).join('');
   $('#lobby').innerHTML = `
     <div class="lobby">

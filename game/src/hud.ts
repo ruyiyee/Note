@@ -1,5 +1,5 @@
 // On-screen information drawn with HTML on top of the 3D view.
-import { Game, Player, contextAction, hunterOf, canSee, T, CHANNEL, LOCKED } from './sim';
+import { Game, Player, contextAction, hunterOf, canSee, T, CHANNEL, LOCKED, coasterPoint } from './sim';
 import { charById } from './characters';
 import { TILE, tileAt } from './map';
 import { sfx } from './audio';
@@ -69,7 +69,8 @@ export class HUD {
       <p><b>WASD</b> move · <b>Shift</b> walk quietly (no footprints) · hold <b>E</b> to repair, heal, rescue or open a gate</p>
       <p><b>E</b> also climbs windows and pulls down pallets (stuns the hunter if it lands on them)</p>
       <p><b>Space</b> or <b>click</b> when the needle is in the zone · <b>Q</b> ability · <b>H</b> hide this help</p>
-      <p>Repair enough radios to power the exit gates, open one and run out. The red heartbeat means the hunter is close.</p>`;
+      <p>Repair enough radios to power the exit gates, open one and run out. The red heartbeat means the hunter is close.</p>
+      <p>Carnival: press <b>E</b> at a roller coaster station to ride (4 seats). The hunter can't hit riders, and you can heal each other on the ride.</p>`;
     this.help.classList.remove('hidden');
     setTimeout(() => this.help.classList.add('hidden'), 12000);
   }
@@ -150,7 +151,7 @@ export class HUD {
       return `<div class="ab${used ? ' used' : ''}${cd > 0 ? ' cooling' : ''}" title="${esc(d.desc)}">
         <div class="ring" style="--p:${Math.round((1 - frac) * 100)}"></div>
         <kbd>${d.key}</kbd><div class="abn">${esc(d.name)}</div>
-        <div class="abt">${used ? 'Used' : cd > 0 ? Math.ceil(cd) + 's' : 'Ready'}</div></div>`;
+        <div class="abt">${used ? 'Used' : cd > 0 ? Math.ceil(cd) + 's' : 'Ready'}${!used && (d.charges ?? 0) > 1 ? ` · ${me.charges[i]} left` : ''}</div></div>`;
     }).join('');
     if (ab !== this.abilityKey) { this.abilities.innerHTML = ab; this.abilityKey = ab; }
 
@@ -211,6 +212,15 @@ export class HUD {
         x.fillStyle = col;
         x.fillRect(tx * TILE * s, ty * TILE * s, TILE * s + 0.5, TILE * s + 0.5);
       }
+      // Roller coaster loop.
+      if (m.coaster.length >= 2) {
+        x.strokeStyle = 'rgba(242,201,76,0.7)'; x.lineWidth = 1.5; x.setLineDash([3, 2]);
+        x.beginPath();
+        m.coaster.forEach((st, i) => (i ? x.lineTo(st.x * s, st.y * s) : x.moveTo(st.x * s, st.y * s)));
+        x.closePath(); x.stroke(); x.setLineDash([]);
+        x.fillStyle = '#f2c94c';
+        for (const st of m.coaster) x.fillRect(st.x * s - 2.5, st.y * s - 2.5, 5, 5);
+      }
       this.miniBase = b;
     }
     const c = this.mini.getContext('2d')!;
@@ -224,6 +234,7 @@ export class HUD {
     for (const gt of g.gates) { c.fillStyle = gt.open ? '#6fffb0' : g.powered ? '#ffd54a' : '#555'; c.fillRect(gt.lever.x * s - 3, gt.lever.y * s - 3, 6, 6); }
     for (const cg of g.cages) { c.strokeStyle = cg.occ >= 0 ? '#ff8a3d' : '#888'; c.strokeRect(cg.x * s - 3, cg.y * s - 3, 6, 6); }
     if (g.hatch) dot(g.hatch.x, g.hatch.y, 4, '#b38cff');
+    if (g.coaster) { const cp = coasterPoint(m, g.coaster.pos); dot(cp.x, cp.y, 3.5, '#ff8a3d'); }
     const iAmHunter = me.role === 'hunter';
     for (const pg of g.pings) {
       if (!(pg.to === 'all' || (pg.to === 'hunter') === iAmHunter)) continue;
@@ -234,7 +245,6 @@ export class HUD {
     for (const p of g.players) {
       if (p.id === me.id || p.state === 'eliminated' || p.state === 'escaped') continue;
       if (!canSee(g, me, p)) continue;
-      if (iAmHunter && p.disguiseT > 0) continue;
       dot(p.x, p.y, 3.5, p.role === 'hunter' ? '#ff4a4a' : '#7fd1ff');
     }
     dot(myPos.x, myPos.y, 4.5, '#ffffff');
@@ -268,8 +278,11 @@ export class HUD {
       case 'hatch': this.toast('A hatch has opened for the last survivor!', 'gold'); break;
       case 'robotBroken': sfx.pallet(); break;
       case 'block': sfx.stun(); break;
-      case 'quiz': sfx.calibFail(); this.toast(iAmHunter ? 'Pop quiz! Nearby survivors revealed' : 'Pop quiz! Radios near the Professor now take 1.5x as long', 'bad'); break;
-      case 'ballast': sfx.rescued(); this.toast(`A sandbag slows ${name}'s balloon`, 'good'); break;
+      case 'quiz': sfx.calibFail(); this.toast(iAmHunter ? 'Pop quiz! Every survivor is revealed' : 'Pop quiz! You are revealed, and radios near the Professor take 1.5x as long', 'bad'); break;
+      case 'ballast': if (!iAmHunter) { sfx.click(); this.toast('A sandbag is tied to a cage', 'good'); } break;
+      case 'ballastOn': sfx.rescued(); this.toast(`A sandbag slows ${name}'s balloon`, 'good'); break;
+      case 'vanish': if (!iAmHunter) sfx.calibShow(); if (who === me?.id) this.toast('You vanished: the hunter cannot see you for 3s', 'good'); break;
+      case 'reappear': if (who === me?.id) this.toast('You are visible again', 'bad'); break;
     }
   }
 

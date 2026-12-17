@@ -1,7 +1,7 @@
 // 3D view built with three.js. The rules run on a flat floor (x, y); here y becomes the z axis.
 import * as THREE from 'three';
 import { TILE, MapData } from './map';
-import { Game, Player, canSee, hunterOf } from './sim';
+import { Game, Player, canSee, hunterOf, coasterTrack, coasterPoint, seatPoint, Coaster } from './sim';
 import { charById } from './characters';
 import { buildScenery, Scenery, LOOKS, WALL_H } from './scenery';
 import { buildCharacter, animateCharacter } from './models';
@@ -18,7 +18,6 @@ export interface ViewCtx {
 interface Avatar {
   root: THREE.Group;
   body: THREE.Group;
-  barrel: THREE.Mesh;
   label: THREE.Sprite;
   marker: THREE.Sprite;
   shield: THREE.Mesh;
@@ -68,10 +67,12 @@ export class Renderer3D {
   private map: MapData;
   private avatars = new Map<number, Avatar>();
   /** Character ids currently drawn with a model file (read by browser tests). */
+  /** Whether a player's figure is drawn on this screen (read by browser tests). */
+  isDrawn(id: number): boolean { const a = this.avatars.get(id); return !!a && a.root.visible && a.body.visible; }
   customIds(): string[] { return [...this.avatars.entries()].filter(([, a]) => a.custom).map(([id]) => this.players.find(p => p.id === id)?.char ?? '?'); }
   private pallets: THREE.Group[] = [];
   private radios: { root: THREE.Group; fill: THREE.Mesh; bar: THREE.Group; light: THREE.Mesh }[] = [];
-  private cages: { root: THREE.Group; balloon: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }[] = [];
+  private cages: { root: THREE.Group; balloon: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh; sandbag: THREE.Mesh }[] = [];
   private gates: { doors: THREE.Mesh[]; lamp: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }[] = [];
   private hatch: THREE.Mesh;
   private clockPool: THREE.Group[] = [];
@@ -83,6 +84,9 @@ export class Renderer3D {
   private footprints: { x: number; z: number; a: number; t: number }[] = [];
   private lastFoot = new Map<number, { x: number; y: number }>();
   private camTarget = new THREE.Vector3();
+  /** Roller coaster car and the track position it is drawn at (smoothed between snapshots). */
+  private coasterCar: THREE.Group | null = null;
+  private coasterShown = -1;
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   zoom = 1;
@@ -125,7 +129,119 @@ export class Renderer3D {
   }
 
   // ---------- static map ----------
+  /** Height of the coaster track: low at the stations, a hump in between. */
+  private trackY(pos: number): number {
+    const { start, seg, total } = coasterTrack(this.map);
+    let d = ((pos % total) + total) % total;
+    let i = 0;
+    while (i < seg.length - 1 && d >= start[i + 1]) i++;
+    const k = seg[i] ? (d - start[i]) / seg[i] : 0;
+    return 14 + Math.sin(k * Math.PI) * Math.min(170, seg[i] * 0.08);
+  }
+
+  private buildCoaster() {
+    const m = this.map;
+    if (m.coaster.length < 2) return;
+    const { total } = coasterTrack(m);
+    const rail = mat(0xc8423f, { metalness: 0.4, roughness: 0.5 });
+    const steel = mat(0x3a3350, { metalness: 0.5 });
+    const step = 24;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let d = 0; d < total; d += step) {
+      const a = coasterPoint(m, d), b = coasterPoint(m, Math.min(total, d + step));
+      const ya = this.trackY(d), yb = this.trackY(Math.min(total - 0.01, d + step));
+      const A = new THREE.Vector3(a.x, ya, a.y), B = new THREE.Vector3(b.x, yb, b.y);
+      const dir = B.clone().sub(A);
+      const len = dir.length();
+      if (len < 1) continue;
+      const side = new THREE.Vector3().crossVectors(dir, up).normalize().multiplyScalar(9);
+      for (const sg of [1, -1]) {
+        const r = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, len + 1, 5), rail);
+        r.position.copy(A.clone().add(B).multiplyScalar(0.5).add(side.clone().multiplyScalar(sg)));
+        r.quaternion.setFromUnitVectors(up, dir.clone().normalize());
+        this.scene.add(r);
+      }
+      const tie = new THREE.Mesh(new THREE.BoxGeometry(22, 2, 4), steel);
+      tie.position.copy(A);
+      tie.rotation.y = -Math.atan2(dir.z, dir.x) + Math.PI / 2;
+      this.scene.add(tie);
+      if (Math.round(d / step) % 4 === 0 && ya > 24) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.5, ya, 6), steel);
+        post.position.set(a.x, ya / 2, a.y);
+        post.castShadow = true;
+        this.scene.add(post);
+      }
+    }
+    // Stations: a striped canopy over a low platform.
+    for (const st of m.coaster) {
+      const grp = new THREE.Group();
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(70, 4, 70), mat(0x5a3b2a));
+      deck.position.y = 2; deck.receiveShadow = true;
+      grp.add(deck);
+      for (const [dx, dz] of [[-30, -30], [30, -30], [-30, 30], [30, 30]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, 70, 6), mat(0xe8d9b0, { metalness: 0.4 }));
+        post.position.set(dx, 35, dz);
+        grp.add(post);
+      }
+      // An open frame on top (no roof, so the car stays visible from above) with a pennant.
+      const roof = new THREE.Group();
+      for (const [w, d, x, z] of [[64, 4, 0, -30], [64, 4, 0, 30], [4, 64, -30, 0], [4, 64, 30, 0]] as const) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(w, 5, d), mat(0xf2c94c, { metalness: 0.3 }));
+        beam.position.set(x, 72, z);
+        roof.add(beam);
+      }
+      const flag = new THREE.Mesh(new THREE.ConeGeometry(6, 20, 4).rotateZ(-Math.PI / 2), mat(0xc8423f));
+      flag.position.set(-20, 92, -30);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 26, 4), mat(0x333333));
+      pole.position.set(-30, 86, -30);
+      roof.add(flag, pole);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(4, 8, 6), mat(0x332200, { emissive: 0xffc870, emissiveIntensity: 2 }));
+      lamp.position.set(30, 66, 30);
+      grp.add(roof, lamp);
+      grp.position.set(st.x, 0, st.y);
+      grp.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+      this.scene.add(grp);
+    }
+    // The car: four seats in two rows.
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(52, 12, 34), mat(0x7b1f3a, { metalness: 0.3, roughness: 0.5 }));
+    body.position.y = 8;
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(17, 18, 4).rotateZ(-Math.PI / 2), mat(0xf2c94c, { metalness: 0.4 }));
+    nose.position.set(33, 8, 0); nose.rotation.x = Math.PI / 4;
+    car.add(body, nose);
+    for (const sx of [12, -12]) {
+      const back = new THREE.Mesh(new THREE.BoxGeometry(4, 14, 32), mat(0x2b1020));
+      back.position.set(sx - 9, 18, 0);
+      car.add(back);
+    }
+    car.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    this.scene.add(car);
+    this.coasterCar = car;
+  }
+
+  /** Move the car (and its riders' drawn positions) towards the latest known track position. */
+  private updateCoaster(c: Coaster | null, dt: number) {
+    if (!c || !this.coasterCar) return;
+    const { total } = coasterTrack(this.map);
+    if (this.coasterShown < 0) this.coasterShown = c.pos;
+    let diff = ((c.pos - this.coasterShown) % total + total) % total;
+    if (diff > total / 2) diff -= total;
+    this.coasterShown = Math.abs(diff) > 400 ? c.pos : this.coasterShown + diff * Math.min(1, dt * 10);
+    const p = coasterPoint(this.map, this.coasterShown);
+    const y = this.trackY(this.coasterShown);
+    const yAhead = this.trackY(this.coasterShown + 10);
+    this.coasterCar.position.set(p.x, y, p.y);
+    this.coasterCar.rotation.set(0, -p.f, Math.atan2(yAhead - y, 10));
+  }
+
+  /** Where a rider is drawn: their seat on the drawn car, raised to the track. */
+  private riderPos(c: Coaster, seat: number): { x: number; y: number; h: number } {
+    const sp = seatPoint(this.map, { ...c, pos: this.coasterShown }, seat);
+    return { x: sp.x, y: sp.y, h: this.trackY(this.coasterShown) + 10 };
+  }
+
   private buildStatic() {
+    this.buildCoaster();
     const m = this.map;
     this.scenery = buildScenery(this.scene, m);
     const windows: [number, number, string][] = [];
@@ -206,13 +322,18 @@ export class Renderer3D {
       roof.position.y = 69;
       const balloon = new THREE.Mesh(new THREE.SphereGeometry(22, 16, 12), mat(0xd94848, { roughness: 0.4 }));
       balloon.position.y = 120; balloon.scale.y = 1.15; balloon.visible = false;
-      root.add(roof, balloon);
+      // Sandbag tied on by the Balloon Seller.
+      const sandbag = new THREE.Mesh(new THREE.SphereGeometry(9, 10, 8), mat(0x8a6a40, { roughness: 1 }));
+      sandbag.scale.set(1, 1.2, 1);
+      sandbag.position.set(0, 82, 0);
+      sandbag.visible = false;
+      root.add(roof, balloon, sandbag);
       const { bar, fill } = this.progressBar(0xff5544);
       bar.position.y = 96; bar.visible = false;
       root.add(bar);
       root.position.set(c.x, 0, c.y);
       this.scene.add(root);
-      this.cages.push({ root, balloon, bar, fill });
+      this.cages.push({ root, balloon, bar, fill, sandbag });
     }
 
     // Exit gates.
@@ -258,10 +379,6 @@ export class Renderer3D {
     const s = hunter ? 1.35 : 1;
     body.add(buildCharacter(def.id));
     body.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 34, 14), mat(0x7b5a3a));
-    barrel.position.y = 17; barrel.castShadow = true; barrel.visible = false;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(14.5, 1.5, 6, 18).rotateX(Math.PI / 2), mat(0x3a3a3a));
-    ring.position.y = 8; barrel.add(ring);
     const shield = new THREE.Mesh(new THREE.SphereGeometry(26, 16, 10), new THREE.MeshBasicMaterial({ color: 0x9ad7ff, transparent: true, opacity: 0.18, depthWrite: false }));
     shield.position.y = 26; shield.visible = false;
     const label = canvasSprite(p.name, hunter ? '#ff9a9a' : '#ffffff', 0.8);
@@ -281,9 +398,9 @@ export class Renderer3D {
     ghost.position.y = -4 * s;
     ghost.renderOrder = 3;
     body.add(ghost);
-    root.add(body, barrel, shield, label, marker);
+    root.add(body, shield, label, marker);
     this.scene.add(root);
-    a = { root, body, barrel, label, marker, shield, lastX: p.x, lastY: p.y, walkPhase: 0, speed: 0, custom: null };
+    a = { root, body, label, marker, shield, lastX: p.x, lastY: p.y, walkPhase: 0, speed: 0, custom: null };
     this.avatars.set(p.id, a);
     return a;
   }
@@ -328,6 +445,7 @@ export class Renderer3D {
       const occ = c.occ >= 0 ? g.players.find(p => p.id === c.occ) : undefined;
       o.balloon.visible = !!occ;
       o.bar.visible = !!occ;
+      o.sandbag.visible = c.ballast || (!!occ && occ.ballastT > 0);
       if (occ) {
         o.fill.scale.x = Math.max(0.001, Math.min(1, occ.cageProg));
         o.bar.quaternion.copy(this.camera.quaternion);
@@ -390,12 +508,15 @@ export class Renderer3D {
       grp.getObjectByName('key')!.rotation.z = t * 8;
     });
 
+    this.updateCoaster(g.coaster, dt);
     // Players
     const alive = new Set<number>();
     for (const p of g.players) {
       const a = this.avatar(p);
       alive.add(p.id);
-      const pos = v.pos(p);
+      const rider = p.ride >= 0 && g.coaster ? this.riderPos(g.coaster, p.ride) : null;
+      const pos = rider ? { x: rider.x, y: rider.y, f: coasterPoint(this.map, this.coasterShown).f } : v.pos(p);
+      if (rider) { a.lastX = pos.x; a.lastY = pos.y; }
       const gone = p.state === 'eliminated' || p.state === 'escaped';
       const visible = !gone && (!me || canSee(g, me, p));
       a.root.visible = visible;
@@ -430,16 +551,16 @@ export class Renderer3D {
         a.body.position.y = Math.sin(k * Math.PI) * 26;
       }
       if (p.act?.kind === 'stun') a.body.rotation.z = Math.sin(t * 12) * 0.15;
-      // Disguise: the hunter sees only a barrel; teammates see a see-through survivor next to it.
-      const disguised = p.disguiseT > 0;
-      a.barrel.visible = disguised;
-      a.body.visible = !disguised || !iAmHunter;
+      if (rider) { a.root.position.y = rider.h; a.body.position.y = 0; }
+      // Vanish: the hunter sees nothing; the Magician and teammates see a faint, see-through figure.
+      const vanished = p.vanishT > 0;
+      a.body.visible = !vanished || !iAmHunter;
       a.body.traverse(o => {
         const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (m?.isMeshStandardMaterial && m.transparent !== disguised) { m.transparent = disguised; m.opacity = disguised ? 0.35 : 1; m.needsUpdate = true; }
+        if (m?.isMeshStandardMaterial && m.transparent !== vanished) { m.transparent = vanished; m.opacity = vanished ? 0.25 : 1; m.needsUpdate = true; }
       });
-      a.label.visible = !(disguised && iAmHunter);
-      a.marker.visible = !!me && p.id !== me.id && p.role === me.role && !(disguised && iAmHunter);
+      a.label.visible = !(vanished && iAmHunter);
+      a.marker.visible = !!me && p.id !== me.id && p.role === me.role && !(vanished && iAmHunter);
       a.shield.visible = p.invulnT > 0 && p.state === 'free';
     }
     for (const [id, a] of this.avatars) if (!alive.has(id)) { this.scene.remove(a.root); this.avatars.delete(id); }
@@ -452,7 +573,7 @@ export class Renderer3D {
         const last = this.lastFoot.get(p.id);
         if (!last) { this.lastFoot.set(p.id, { x: pos.x, y: pos.y }); continue; }
         if (Math.hypot(pos.x - last.x, pos.y - last.y) > 26) {
-          if (p.running && p.disguiseT <= 0) this.footprints.push({ x: pos.x, z: pos.y, a: Math.atan2(pos.y - last.y, pos.x - last.x), t: 3 });
+          if (p.running && p.vanishT <= 0) this.footprints.push({ x: pos.x, z: pos.y, a: Math.atan2(pos.y - last.y, pos.x - last.x), t: 3 });
           this.lastFoot.set(p.id, { x: pos.x, y: pos.y });
         }
       }
@@ -509,7 +630,8 @@ export class Renderer3D {
     }
 
     // Camera follows the local player.
-    const focus = me ? v.pos(me) : { x: (this.map.w * TILE) / 2, y: (this.map.h * TILE) / 2, f: 0 };
+    const meRider = me && me.ride >= 0 && g.coaster ? this.riderPos(g.coaster, me.ride) : null;
+    const focus = meRider ? { x: meRider.x, y: meRider.y, f: 0 } : me ? v.pos(me) : { x: (this.map.w * TILE) / 2, y: (this.map.h * TILE) / 2, f: 0 };
     const target = new THREE.Vector3(focus.x, 0, focus.y);
     if (this.camTarget.lengthSq() === 0 || this.camTarget.distanceTo(target) > 400) this.camTarget.copy(target);
     else this.camTarget.lerp(target, 1 - Math.exp(-dt * 10));

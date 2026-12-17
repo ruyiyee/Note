@@ -10,8 +10,20 @@ const { chromium } = require('playwright');
     await p.selectOption('#map', map);
     await p.click('#start'); await p.waitForSelector('.view3d');
     await p.waitForTimeout(1500);
-    const spots = map === 'carnival' ? [[24.5, 18.5, 'carousel'], [75, 18, 'ferris'], [24, 54, 'bigtop'], [75, 54, 'haunted'], [50, 36, 'center']]
-      : [[25, 5, 'station'], [56, 15, 'loco'], [40, 66, 'shed'], [88, 66, 'signal'], [50, 36, 'center']];
+    // Every big prop (K or O block of 4+ tiles) and every coaster station, found on the map itself.
+    const spots = await p.evaluate(() => {
+      const m = window.__game.game.map, seen = new Set(), out = [];
+      for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) {
+        const ch = m.tiles[ty * m.w + tx];
+        if (!'KOY'.includes(ch) || seen.has(ty * m.w + tx)) continue;
+        const st = [[tx, ty]], comp = [];
+        while (st.length) { const [x, y] = st.pop(); const k = y * m.w + x; if (seen.has(k) || m.tiles[k] !== ch) continue; seen.add(k); comp.push([x, y]); st.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]); }
+        if (ch !== 'Y' && comp.length < 4) continue;
+        const cx = comp.reduce((a, c) => a + c[0], 0) / comp.length, cy = comp.reduce((a, c) => a + c[1], 0) / comp.length;
+        out.push([cx + 0.5, cy + 0.5, `${ch}-${Math.round(cx)}-${Math.round(cy)}`]);
+      }
+      return out;
+    });
     for (const [tx, ty, name] of spots) {
       await p.evaluate(([x, y]) => { const s = window.__game; const me = s.game.players.find(q => q.id === s.myId); me.x = x * 40; me.y = (y + 4) * 40; if (s.local) { s.local.x = me.x; s.local.y = me.y; s.local.warp++; } }, [tx, ty]);
       await p.waitForTimeout(1200);
