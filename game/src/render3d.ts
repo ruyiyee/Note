@@ -1,10 +1,11 @@
 // 3D view built with three.js. The rules run on a flat floor (x, y); here y becomes the z axis.
 import * as THREE from 'three';
-import { TILE, MapData } from './map';
+import { TILE, MapData, onTrainWall } from './map';
 import { Game, Player, canSee, hunterOf, coasterTrack, coasterPoint, seatPoint, Coaster } from './sim';
 import { charById } from './characters';
 import { buildScenery, Scenery, LOOKS, WALL_H } from './scenery';
 import { buildCharacter, animateCharacter } from './models';
+import { buildTrain, TrainView } from './train3d';
 import { preloadModels, customModel, CustomModel } from './customModels';
 
 
@@ -87,6 +88,10 @@ export class Renderer3D {
   /** Roller coaster car and the track position it is drawn at (smoothed between snapshots). */
   private coasterCar: THREE.Group | null = null;
   private coasterShown = -1;
+  /** The abandoned train (Snowy Train Yard), or null. */
+  private train: TrainView | null = null;
+  /** Read by browser tests. */
+  trainDebug() { return this.train?.debug() ?? []; }
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   zoom = 1;
@@ -244,8 +249,10 @@ export class Renderer3D {
     this.buildCoaster();
     const m = this.map;
     this.scenery = buildScenery(this.scene, m);
+    if (m.train.length) this.train = buildTrain(this.scene, m);
     const windows: [number, number, string][] = [];
-    for (const w of m.windows) windows.push([w.tx, w.ty, w.axis]);
+    // Train windows are part of the carriage model (train3d.ts).
+    for (const w of m.windows) if (!onTrainWall(m, w.tx, w.ty)) windows.push([w.tx, w.ty, w.axis]);
     // Windows: low sill + top beam + frame posts.
     const sill = mat(0x6b4a2f), glassFrame = mat(0x3b2a1e);
     for (const [tx, ty, axis] of windows) {
@@ -464,6 +471,8 @@ export class Renderer3D {
       o.fill.scale.x = Math.max(0.001, gt.prog);
       o.bar.quaternion.copy(this.camera.quaternion);
     });
+    // Train: cut away the carriage you are in; doors, shutters and red lamps follow the lockdown.
+    this.train?.update(g.train, me ? v.pos(me) : null, t, dt);
     // Hatch
     this.hatch.visible = !!g.hatch;
     if (g.hatch) { this.hatch.position.set(g.hatch.x, 1, g.hatch.y); (this.hatch.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.6 + 0.4 * Math.sin(t * 4); }
