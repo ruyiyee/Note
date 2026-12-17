@@ -1,6 +1,6 @@
 // Themed 3D scenery for each map: ground, walls, props, lights and weather.
 import * as THREE from 'three';
-import { TILE, MapData, tileAt, Theme } from './map';
+import { TILE, MapData, tileAt, Theme, onTrainWall } from './map';
 
 export interface ThemeLook {
   sky: number; fogNear: number; fogFar: number;
@@ -138,7 +138,7 @@ export function buildScenery(scene: THREE.Scene, m: MapData): Scenery {
     }
   }
   const walls: [number, number][] = [];
-  for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) if (isWall(tx, ty) && !carTiles.has(ty * m.w + tx)) walls.push([tx, ty]);
+  for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) if (isWall(tx, ty) && !carTiles.has(ty * m.w + tx) && !onTrainWall(m, tx, ty)) walls.push([tx, ty]);
   const wallH = theme === 'carnival' ? 64 : WALL_H;
   const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, wallH, TILE), mat(0xffffff), Math.max(1, walls.length));
   walls.forEach(([tx, ty], i) => {

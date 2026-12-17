@@ -42,6 +42,8 @@ const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log(
   for (let i = 0; i < 4; i++) await clients[i].click(`[data-char="${chars[i]}"]`);
   await sleep(800);
   assert(!(await host.$eval('#start', b => b.disabled)), 'host can start with 4 survivors');
+  await host.selectOption('#map', 'train-yard'); // the carnival is covered by multiplayer.cjs
+  await sleep(500);
   await host.click('#start');
   for (const p of [host, ...clients]) await p.waitForSelector('.view3d', { timeout: 15000 });
   assert(true, 'game started in all five browsers');
@@ -58,6 +60,14 @@ const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log(
   const onAnn = await clients[0].evaluate(() => Object.fromEntries(window.__game.game.players.map(p => [p.name, p.x])));
   for (const n of names.slice(1)) assert(Math.abs(onAnn[n] - after[n]) < 60, `Ann sees ${n} where the host has them`);
   await host.screenshot({ path: __dirname + '/shots/five-host.png' });
+  // The train's lockdown reaches every client: skip ahead on the host, then Ann sees it lock.
+  assert((await clients[0].evaluate(() => window.__game.game.map.id)) === 'train-yard', 'clients are on the train yard');
+  await host.evaluate(() => { const t = window.__game.game.train; t.phase = 'warn'; t.t = 0.3; });
+  await clients[0].bringToFront();
+  await clients[0].waitForFunction(() => window.__game.game.train.phase === 'locked', null, { timeout: 5000 });
+  await sleep(800);
+  const shut = await clients[0].evaluate(() => window.__renderer.trainDebug().every(x => x.shut > 0.9));
+  assert(shut, 'Ann sees the train locked with its doors shut');
   if (errors.length) { console.log(errors); process.exitCode = 1; } else console.log('no page errors');
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

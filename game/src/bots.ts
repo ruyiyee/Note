@@ -1,6 +1,6 @@
 // Simple computer players so a game works with any number of humans.
-import { TILE, findPath, tileAt, Spot } from './map';
-import { Game, Player, Input, emptyInput, hunterOf, canSee, contextAction, solidFor, inPlay, T } from './sim';
+import { TILE, findPath, tileAt, Spot, onTrainWall } from './map';
+import { Game, Player, Input, emptyInput, hunterOf, canSee, contextAction, solidFor, inPlay, T, trainLocked } from './sim';
 
 interface Mem {
   inp: Input;
@@ -53,9 +53,15 @@ const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.
 
 function pathCost(g: Game, p: Player) {
   const solid = solidFor(g, p);
+  const locked = trainLocked(g);
   return (tx: number, ty: number) => {
     const c = tileAt(g.map, tx, ty);
-    if (c === 'W') return p.role === 'hunter' ? 4 : 1;
+    if (c === 'W') {
+      if (locked && onTrainWall(g.map, tx, ty)) return Infinity;
+      return p.role === 'hunter' ? 4 : 1;
+    }
+    // Train doors: shut while locked (solid); avoided while the red lights flash.
+    if (c === 'D' && g.train?.phase === 'warn') return 20;
     if (c === 'P') {
       const pal = g.pallets.find(x => x.tx === tx && x.ty === ty);
       if (pal?.state === 'down') return p.role === 'hunter' ? 6 : 2;

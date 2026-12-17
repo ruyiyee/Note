@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { parseMap, findPath, TILE, tileAt, isSolidStatic } from '../src/map';
+import { parseMap, findPath, TILE, tileAt, isSolidStatic, circleFits, carAt } from '../src/map';
 import { MAPS } from '../src/maps';
 import { carnival } from '../src/maps/carnival';
-import { createGame, step, Input, emptyInput, Seat, byId, contextAction, Game, canSee, T } from '../src/sim';
+import { trainYard } from '../src/maps/trainYard';
+import { createGame, step, Input, emptyInput, Seat, byId, contextAction, Game, canSee, T, solidFor } from '../src/sim';
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 import { botInputs } from '../src/bots';
 
@@ -30,7 +31,7 @@ describe('maps', () => {
     describe(src.name, () => {
       const m = parseMap(src);
       it('has the pieces a game needs', () => {
-        expect(m.radios.length).toBe(11);
+        expect(m.radios.length).toBeGreaterThanOrEqual(11);
         expect(m.gates.length).toBe(2);
         expect(m.cages.length).toBeGreaterThanOrEqual(3);
         expect(m.survivorSpawns.length).toBeGreaterThanOrEqual(4);
@@ -473,6 +474,110 @@ describe('new rules (Dec 17)', () => {
     const inputs = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()]]);
     for (let i = 0; i < 60 * 14 && me.hp === 1; i++) { botInputs(g, DT, inputs); step(g, inputs, DT); }
     expect(me.hp).toBe(2);
+  });
+});
+
+describe('abandoned train (Snowy Train Yard)', () => {
+  const ym = parseMap(trainYard);
+  const two = (): Game => createGame(ym, [...seats(1, false)], 1);
+
+  it('has four walk-in carriages with a double door at both ends, 2 windows a side and a radio inside one', () => {
+    expect(ym.train.length).toBe(4);
+    for (const c of ym.train) {
+      for (let ty = c.ty0 + 1; ty < c.ty1; ty++) { expect(tileAt(ym, c.tx0, ty)).toBe('D'); expect(tileAt(ym, c.tx1, ty)).toBe('D'); }
+      const wins = ym.windows.filter(w => w.tx > c.tx0 && w.tx < c.tx1 && (w.ty === c.ty0 || w.ty === c.ty1));
+      expect(wins.length).toBe(4);
+    }
+    expect(ym.radios.filter(r => carAt(ym, r.tx, r.ty) >= 0).length).toBe(1);
+    expect(parseMap(carnival).train.length).toBe(0);
+    expect(createGame(parseMap(carnival), seats(1)).train).toBeNull();
+  });
+
+  it('cycles: open 60s, red lights 5s, locked 15s, then open again for 50-70s', () => {
+    const g = two();
+    const inp = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()]]);
+    const kinds: string[] = [];
+    const runT = (secs: number) => { for (let i = 0; i < Math.round(secs * 60); i++) { step(g, inp, DT); for (const e of g.events) if (e.kind.startsWith('train') && !kinds.includes(e.kind + e.id)) kinds.push(e.kind + e.id); } };
+    runT(59.9); expect(g.train!.phase).toBe('open');
+    runT(0.2); expect(g.train!.phase).toBe('warn');
+    runT(4.9); expect(g.train!.phase).toBe('warn');
+    runT(0.2); expect(g.train!.phase).toBe('locked');
+    runT(14.8); expect(g.train!.phase).toBe('locked');
+    runT(0.2); expect(g.train!.phase).toBe('open');
+    expect(g.train!.t).toBeGreaterThanOrEqual(49.5);
+    expect(g.train!.t).toBeLessThanOrEqual(70);
+    expect(kinds.map(k => k.replace(/\d+$/, ''))).toEqual(['trainWarn', 'trainLock', 'trainOpen']);
+  });
+
+  it('while locked, doors are solid, train windows cannot be climbed and they block sight; other windows still work', () => {
+    const g = two();
+    const s = byId(g, 2)!, h = byId(g, 1)!;
+    g.time = 11;
+    const c = ym.train[0];
+    const door = { x: (c.tx0 + 0.5) * TILE, y: (c.ty0 + 1.5) * TILE };
+    const win = g.windows.find(w => w.train && w.tx > c.tx0 && w.tx < c.tx1 && w.ty === c.ty0)!;
+    const other = g.windows.find(w => !w.train)!;
+    // Survivor inside under the window, hunter outside above it.
+    s.x = win.x; s.y = win.y + TILE * 0.5 + s.r + 2;
+    h.x = win.x; h.y = win.y - TILE * 0.5 - h.r - 2;
+    expect(contextAction(g, s)?.kind).toBe('vault');
+    expect(canSee(g, h, s)).toBe(true);
+    expect(solidFor(g, s)(c.tx0, c.ty0 + 1)).toBe(false);
+    g.train!.phase = 'locked';
+    expect(solidFor(g, s)(c.tx0, c.ty0 + 1)).toBe(true);
+    expect(contextAction(g, s)).toBeNull();
+    expect(canSee(g, h, s)).toBe(false);
+    // A swing through the shut window misses (the same swing through the open window hits).
+    const swing = (gg: Game) => {
+      const hh = byId(gg, 1)!;
+      hh.f = Math.PI / 2; hh.act = { kind: 'windup', t: 0, dur: T.attackWindup, target: -1, x0: hh.x, y0: hh.y, x1: hh.x, y1: hh.y };
+      step(gg, new Map([[1, emptyInput()], [2, emptyInput()]]), T.attackWindup + 0.01);
+      return byId(gg, 2)!.hp;
+    };
+    const g2 = two(); g2.time = 11;
+    Object.assign(byId(g2, 2)!, { x: s.x, y: s.y }); Object.assign(byId(g2, 1)!, { x: h.x, y: h.y });
+    expect(swing(g2)).toBe(1);
+    expect(swing(g)).toBe(2);
+    // Windows elsewhere are unaffected.
+    s.act = null;
+    if (other.axis === 'y') { s.x = other.x; s.y = other.y - 30; } else { s.x = other.x - 30; s.y = other.y; }
+    expect(contextAction(g, s)?.kind).toBe('vault');
+    void door;
+  });
+
+  it('someone standing in a doorway when it locks is pushed out of it', () => {
+    const g = two();
+    const s = byId(g, 2)!;
+    const c = ym.train[1];
+    s.x = (c.tx1 + 0.5) * TILE; s.y = (c.ty0 + 1.5) * TILE; // right in the right-hand doorway
+    g.train!.phase = 'warn'; g.train!.t = 0.01;
+    step(g, new Map([[1, emptyInput()], [2, emptyInput()]]), DT);
+    expect(g.train!.phase).toBe('locked');
+    expect(circleFits(s.x, s.y, s.r, solidFor(g, s))).toBe(true);
+  });
+
+  it('a survivor locked inside cannot be reached by the hunter until it opens', () => {
+    const g = two();
+    const s = byId(g, 2)!, h = byId(g, 1)!;
+    g.time = 11;
+    const c = ym.train[0];
+    s.x = ((c.tx0 + c.tx1) / 2 + 0.5) * TILE; s.y = (c.ty0 + 1.5) * TILE;
+    h.x = (c.tx0 - 1.5) * TILE; h.y = s.y; // just outside the left door
+    g.train!.phase = 'locked'; g.train!.t = 2;
+    const inp = new Map<number, Input>([[1, { ...emptyInput(), mx: 1 }], [2, emptyInput()]]);
+    run(g, 1.5, inp);
+    expect(h.x).toBeLessThan(c.tx0 * TILE);
+    run(g, 1.5, inp);
+    expect(g.train!.phase).toBe('open');
+    expect(h.x).toBeGreaterThan((c.tx0 + 1) * TILE);
+  });
+
+  it('the train state reaches clients in snapshots', async () => {
+    const { encodeSnap, applySnap } = await import('../src/session');
+    const g = two(), c = two();
+    g.train!.phase = 'locked'; g.train!.t = 7.25;
+    applySnap(c, JSON.parse(JSON.stringify(encodeSnap(g))));
+    expect(c.train).toEqual({ phase: 'locked', t: 7.25 });
   });
 });
 

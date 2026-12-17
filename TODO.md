@@ -1,6 +1,6 @@
 # TODO / status
 
-_Last updated: 2026-12-17 (game: Magician, roller coaster, new timings)_
+_Last updated: 2026-12-17 (game: abandoned train on the Snowy Train Yard)_
 
 ## Done
 - [x] Supabase schema with RLS on every table, private storage bucket, version-history trigger, account-deletion RPC, ping RPC (`0001_init.sql`); `items` table + `cards.notes` (`0002_items_and_card_notes.sql`); version history every 30 min per visit, earlier visits compacted to one (`0003_version_history_per_visit.sql`, user must run it)
@@ -38,6 +38,7 @@ _Last updated: 2026-12-17 (game: Magician, roller coaster, new timings)_
 - [x] Game in `game/` (2026-12-16): notes `npm test` (27) and `npx tsc --noEmit` pass with the new test exclusion; `npm run smoke` passes; served at a `/note/` path, the notes service worker controls `/note/` and `/note/game/` still opens the game. Game checks are listed in `game/README.md` (24 unit tests, practice on both maps, 3-browser multiplayer, hunter wake-up, model loading)
 - [x] Game update (2026-12-16): up to 4 survivors (5 players), both maps 4× the area with new landmarks; game unit tests (25), practice on both maps, 3-browser and 5-browser multiplayer, hunter wake-up and landmark screenshots pass
 - [x] Game update (2026-12-17): Magician replaces the Chameleon Actress, roller coaster on the carnival, maps 112 × 80, new timings, radios = survivors + 1, bots heal each other; game unit tests (33), practice on both maps, coaster, 3- and 5-browser multiplayer, hunter wake-up and landmark checks pass
+- [x] Game update (2026-12-17): abandoned walk-in train on the Snowy Train Yard (4 carriages, roof cut-away inside, red light lockdown: 60 s open then 50–70 s, 5 s warning, 15 s locked); game unit tests (39), train, practice, landmarks, 3- and 5-browser multiplayer checks pass. Bot-only games on the train yard: survivors won 21 of 32 (66%, was 18 of 32 before the train), no game stalled
 - [ ] **Not yet verified signed-in on the real project:** real sign-up/login, real cross-device sync, attachment upload to Storage, version history rows, account deletion, second user cannot see first user's rows
 
 ## Next priorities

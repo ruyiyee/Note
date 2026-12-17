@@ -7,6 +7,8 @@ landmark. Radios, hatch spots, spawns and gates are then placed on free floor,
 and the cages are spread out as far from each other as possible. The carnival
 also gets four roller coaster stations (Y).
 
+The train yard also gets an abandoned passenger train of four walk-in carriages (D doors).
+
 Run:  python3 tools/make-maps.py   (from game/), then npm test.
 """
 import os
@@ -15,6 +17,8 @@ QW, QH = 46, 34              # district interior size
 AW, AH = 16, 10              # avenue width (vertical one) and height (horizontal one)
 W, H = 2 + QW + AW + QW + 2, 1 + QH + AH + QH + 1   # 112 x 80
 VX0, HY0 = 2 + QW, 1 + QH    # first column of the vertical avenue, first row of the horizontal one
+CAR_LEN = 11                 # train carriage length in tiles, doors included
+TRAIN_CARS = [22, 35, W - 22 - CAR_LEN, W - 35 - CAR_LEN]   # first column of each carriage
 
 # ---------------------------------------------------------------- districts
 def district(theme):
@@ -128,6 +132,10 @@ def fix_passages(g):
                     ud = wallish(at(x, y - 1)) and wallish(at(x, y + 1))
                     if lr == ud: g[y][x] = '.'; changed = True
 
+def near_train(x, y):
+    """Within 3 tiles of a train carriage (cages there would wall up its windows)."""
+    return HY0 + 3 - 3 <= y <= HY0 + 6 + 3 and any(x0 - 3 <= x <= x0 + CAR_LEN + 2 for x0 in TRAIN_CARS)
+
 QUADS = [((0, 0), False, False), ((1, 0), True, False), ((0, 1), False, True), ((1, 1), True, True)]
 
 def build(theme):
@@ -177,10 +185,21 @@ def build(theme):
         # Crate stacks and a few fences with gaps in the avenues.
         for (x, y) in [(VX0 + 4, 8), (VX0 + AW - 6, 25), (VX0 + 4, H - 10), (VX0 + AW - 6, H - 27), (18, HY0 + 3), (W - 20, HY0 + 5)]:
             if all(g[yy][xx] == '.' for yy in range(y - 1, y + 3) for xx in range(x - 1, x + 3)): blk(g, x, y, 2, 2, 'K')
-        for x in (30, W - 31):
-            for y0 in (HY0 + 1, HY0 + AH - 4):
-                for i in range(3): g[y0 + i][x] = '#'
-                g[y0 + 1][x] = 'W' if y0 == HY0 + 1 else 'P'
+        # An abandoned passenger train parked along the horizontal avenue: four carriages, two on
+        # each side of the crossing. Each carriage is a wall box with a double door (D) at both
+        # ends and two windows on each side; the floor inside is 2 tiles wide. Rails run under it.
+        ty0 = HY0 + 3
+        for y in (ty0 + 1, ty0 + 2):
+            for x in list(range(2, VX0)) + list(range(VX0 + AW, W - 2)):
+                if g[y][x] == '.': g[y][x] = '='
+        for x0 in TRAIN_CARS:
+            for x in range(x0, x0 + CAR_LEN):
+                g[ty0][x] = '#'; g[ty0 + 3][x] = '#'
+                g[ty0 + 1][x] = '.'; g[ty0 + 2][x] = '.'
+            for y in (ty0 + 1, ty0 + 2): g[y][x0] = 'D'; g[y][x0 + CAR_LEN - 1] = 'D'
+            for dx in (2, CAR_LEN - 3): g[ty0][x0 + dx] = 'W'; g[ty0 + 3][x0 + dx] = 'W'
+        # A radio inside the second carriage, against the top wall in the middle.
+        g[ty0 + 1][TRAIN_CARS[1] + CAR_LEN // 2] = 'R'
     # One landmark per district.
     if theme == 'carnival':
         # The carousel sits in the middle of every district (tiles 23..26, 16..19). Keep it in one,
@@ -230,7 +249,8 @@ def build(theme):
     avoid = [(x, y) for y in range(H) for x in range(W) if g[y][x] in 'SHY']
     avoid += [(2, 26), (W - 3, H - 9)] if theme == 'carnival' else [(2, 8), (W - 3, H - 11)]
     cand = [(x, y) for y in range(3, H - 3) for x in range(4, W - 4)
-            if all(g[yy][xx] in '.,' for yy in range(y - 1, y + 2) for xx in range(x - 1, x + 2))]
+            if all(g[yy][xx] in '.,' for yy in range(y - 1, y + 2) for xx in range(x - 1, x + 2))
+            and not (theme == 'train' and near_train(x, y))]
     cages = []
     start = min(cand, key=lambda c: (c[0] - 20) ** 2 + (c[1] - 18) ** 2)
     cages.append(start)
@@ -278,4 +298,4 @@ for theme in ('carnival', 'train'):
     body = '\n'.join(f"    '{r}'," for r in rows)
     out = f"{comment}\n// Legend is in src/map.ts. Every row must be the same width.\nimport {{ MapSource }} from '../map';\n\nexport const {var}: MapSource = {{\n  id: '{IDS[theme]}',\n  name: '{name}',\n  theme: '{th}',\n  rows: [\n{body}\n  ],\n}};\n"
     open(os.path.join(here, '..', 'src', 'maps', f'{var}.ts'), 'w').write(out)
-    print(theme, len(rows[0]), 'x', len(rows), {c: sum(r.count(c) for r in rows) for c in 'RCXSHGWP'})
+    print(theme, len(rows[0]), 'x', len(rows), {c: sum(r.count(c) for r in rows) for c in 'RCXSHGWPD'})

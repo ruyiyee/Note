@@ -1,5 +1,5 @@
 // The game rules. Runs only on the host; clients receive snapshots of `Game`.
-import { TILE, MapData, isSolidStatic, tileAt, moveCircle, pushOut, circleFits, lineOfSight, Passage } from './map';
+import { TILE, MapData, isSolidStatic, tileAt, moveCircle, pushOut, circleFits, lineOfSight, Passage, onTrainWall, SolidFn } from './map';
 import { charById, Role } from './characters';
 
 // ---------- Tuning ----------
@@ -26,6 +26,9 @@ export const T = {
   hunterWake: 10, // survivors get a head start
   // Roller coaster: px per second along the track, seconds it waits at each station, seats.
   coasterSpeed: 330, coasterWait: 4, coasterSeats: 4,
+  // Abandoned train: doors and windows open for 50-70 s (the first time 60 s), red lights flash
+  // for 5 s, then every door and window is locked for 15 s.
+  trainOpen: [50, 70], trainFirstOpen: 60, trainWarn: 5, trainLocked: 15,
 } as const;
 
 export type SState = 'free' | 'downed' | 'carried' | 'caged' | 'eliminated' | 'escaped';
@@ -61,7 +64,7 @@ export interface Player {
 
 export interface Radio { id: number; x: number; y: number; tx: number; ty: number; prog: number; done: boolean; quiz: boolean }
 export interface Pallet { id: number; x: number; y: number; tx: number; ty: number; axis: 'x' | 'y'; state: 'up' | 'down' | 'broken' }
-export interface Win { id: number; x: number; y: number; tx: number; ty: number; axis: 'x' | 'y' }
+export interface Win { id: number; x: number; y: number; tx: number; ty: number; axis: 'x' | 'y'; /** In a train carriage wall (locks with the train). */ train: boolean }
 export interface Cage { id: number; x: number; y: number; tx: number; ty: number; occ: number; ballast: boolean }
 export interface Gate { id: number; lever: { x: number; y: number }; out: { x: number; y: number }; tiles: { tx: number; ty: number; x: number; y: number }[]; prog: number; open: boolean }
 export interface Ping { id: number; x: number; y: number; kind: string; t: number; to: 'hunter' | 'survivors' | 'all' }
@@ -83,7 +86,11 @@ export interface Game {
   result: Result | null;
   nextId: number; seed: number; survivorsAtStart: number;
   coaster: Coaster | null;
+  /** The abandoned train's lockdown cycle (null on maps without a train). `t` is seconds left in the phase. */
+  train: TrainState | null;
 }
+
+export interface TrainState { phase: 'open' | 'warn' | 'locked'; t: number }
 
 /** The roller coaster car. `pos` is the distance travelled along the loop of stations. */
 export interface Coaster { pos: number; wait: number; at: number; seats: number[] }
@@ -148,12 +155,13 @@ export function createGame(map: MapData, seats: Seat[], seed = Date.now() & 0xff
     map, time: 0, tick: 0, phase: 'play', players: [],
     radios: map.radios.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, prog: 0, done: false, quiz: false })),
     pallets: map.pallets.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, axis: s.axis, state: 'up' })),
-    windows: map.windows.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, axis: s.axis })),
+    windows: map.windows.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, axis: s.axis, train: onTrainWall(map, s.tx, s.ty) })),
     cages: map.cages.map((s, i) => ({ id: i, x: s.x, y: s.y, tx: s.tx, ty: s.ty, occ: -1, ballast: false })),
     gates: map.gates.map((d, i) => ({ id: i, lever: d.lever, out: d.out, tiles: d.tiles, prog: 0, open: false })),
     required: 0, decoded: 0, powered: false, hatch: null,
     pings: [], clocks: [], robots: [], events: [], result: null,
     coaster: map.coaster.length >= 2 ? { pos: 0, wait: T.coasterWait, at: 0, seats: Array(T.coasterSeats).fill(-1) } : null,
+    train: map.train.length ? { phase: 'open', t: T.trainFirstOpen } : null,
     nextId: 1, seed, survivorsAtStart: 0,
   };
   const survivors = seats.filter(s => s.role === 'survivor');
@@ -200,9 +208,23 @@ export function solidFor(g: Game, p: Player | null) {
       const pal = g.pallets.find(pl => pl.tx === tx && pl.ty === ty);
       return pal?.state === 'down';
     }
+    if (c === 'D') return g.train?.phase === 'locked';
     if (c === 'E' && p && p.role === 'hunter') return true;
     return false;
   };
+}
+
+export const trainLocked = (g: Game) => g.train?.phase === 'locked';
+/** Windows that can be climbed through right now (train windows are shut while it is locked). */
+const openWindows = (g: Game) => (trainLocked(g) ? g.windows.filter(w => !w.train) : g.windows);
+/** Extra tiles that block sight: the train's shut doors and shutters while it is locked. */
+function sightBlock(g: Game): SolidFn | undefined {
+  if (!trainLocked(g)) return undefined;
+  return (tx, ty) => tileAt(g.map, tx, ty) === 'D' || (tileAt(g.map, tx, ty) === 'W' && onTrainWall(g.map, tx, ty));
+}
+/** Line of sight that also respects the locked train. */
+export function sight(g: Game, x0: number, y0: number, x1: number, y1: number): boolean {
+  return lineOfSight(g.map, x0, y0, x1, y1, sightBlock(g));
 }
 
 export function speedOf(g: Game, p: Player): number {
@@ -259,7 +281,7 @@ export function contextAction(g: Game, p: Player): Ctx | null {
       const down = g.players.filter(o => o.role === 'survivor' && o.state === 'downed' && dist(o, p) < 52).sort((a, b) => dist(a, p) - dist(b, p))[0];
       if (down) return { kind: 'pickup', label: 'Pick up', target: down.id };
     }
-    const w = nearPassage(g.windows, p, 46);
+    const w = nearPassage(openWindows(g), p, 46);
     if (w) return { kind: 'vault', label: 'Climb through window', target: w.id };
     if (p.carrying < 0) {
       const pal = nearPassage(g.pallets.filter(x => x.state === 'down'), p, 50);
@@ -278,7 +300,7 @@ export function contextAction(g: Game, p: Player): Ctx | null {
   if (c && c.wait > 0 && dist(g.map.coaster[c.at], p) < 70 && c.seats.includes(-1)) return { kind: 'board', label: 'Ride the roller coaster', target: c.at };
   const caged = g.players.find(o => o.state === 'caged' && o.id !== p.id && dist(o, p) < T.interactR + 12);
   if (caged) return { kind: 'rescue', label: `Rescue ${caged.name}`, target: caged.id };
-  const w = nearPassage(g.windows, p, 46);
+  const w = nearPassage(openWindows(g), p, 46);
   if (w) return { kind: 'vault', label: 'Climb through window', target: w.id };
   const up = nearPassage(g.pallets.filter(x => x.state === 'up'), p, 52);
   if (up) return { kind: 'palletDrop', label: 'Pull down pallet', target: up.id };
@@ -308,7 +330,7 @@ export function canSee(g: Game, viewer: Player, target: Player): boolean {
   const d = dist(viewer, target);
   if (d > T.vision) return false;
   if (target.role === 'survivor' && tileAt(g.map, Math.floor(target.x / TILE), Math.floor(target.y / TILE)) === 'b' && d > T.bushHide) return false;
-  return lineOfSight(g.map, viewer.x, viewer.y, target.x, target.y);
+  return sight(g, viewer.x, viewer.y, target.x, target.y);
 }
 
 // ---------- Step ----------
@@ -361,6 +383,7 @@ export function step(g: Game, inputs: Map<number, Input>, dt: number): void {
   }
 
   stepCoaster(g, dt);
+  stepTrain(g, dt);
 
   // Carried survivors ride on the hunter.
   for (const p of g.players) {
@@ -407,6 +430,37 @@ export function step(g: Game, inputs: Map<number, Input>, dt: number): void {
     const eliminated = g.players.filter(p => p.state === 'eliminated').length;
     g.phase = 'over';
     g.result = { escaped, eliminated, winner: escaped > eliminated ? 'survivors' : escaped < eliminated ? 'hunter' : 'draw' };
+  }
+}
+
+/** The train's lockdown cycle: open, red lights flash, locked, open again. */
+function stepTrain(g: Game, dt: number) {
+  const tr = g.train;
+  if (!tr) return;
+  tr.t -= dt;
+  if (tr.t > 0) return;
+  const c = g.map.train;
+  const x = ((Math.min(...c.map(k => k.tx0)) + Math.max(...c.map(k => k.tx1)) + 1) / 2) * TILE;
+  const y = ((Math.min(...c.map(k => k.ty0)) + Math.max(...c.map(k => k.ty1)) + 1) / 2) * TILE;
+  if (tr.phase === 'open') {
+    tr.phase = 'warn'; tr.t += T.trainWarn;
+    event(g, 'trainWarn', x, y);
+  } else if (tr.phase === 'warn') {
+    tr.phase = 'locked'; tr.t += T.trainLocked;
+    event(g, 'trainLock', x, y);
+    // Anyone standing in a doorway is pushed out of it, to whichever side is nearer.
+    for (const p of g.players) {
+      if (!inPlay(p) || p.state === 'carried' || p.state === 'caged' || p.ride >= 0) continue;
+      if (p.act && (p.act.kind === 'vault' || p.act.kind === 'palletVault')) continue;
+      const solid = solidFor(g, p);
+      if (circleFits(p.x, p.y, p.r, solid)) continue;
+      const res = pushOut(p.x, p.y, p.r, solid);
+      warpTo(g, p, res.x, res.y);
+    }
+  } else {
+    tr.phase = 'open';
+    tr.t += T.trainOpen[0] + rand(g) * (T.trainOpen[1] - T.trainOpen[0]);
+    event(g, 'trainOpen', x, y);
   }
 }
 
@@ -707,7 +761,7 @@ function finishAct(g: Game, p: Player, a: Act) {
         if (d > T.attackRange + s.r) continue;
         const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dy * fy) / (d || 1))));
         if (d > p.r + s.r && ang > T.attackArc) continue;
-        if (!lineOfSight(g.map, p.x, p.y, s.x, s.y)) continue;
+        if (!sight(g, p.x, p.y, s.x, s.y)) continue;
         if (d < bd) { bd = d; best = s; }
       }
       let hit = false;

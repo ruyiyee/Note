@@ -64,13 +64,15 @@ export class HUD {
       <h3>Hunter controls</h3>
       <p><b>WASD</b> move · <b>Space</b> or <b>click</b> attack · <b>E</b> pick up / cage / climb / break pallet</p>
       <p><b>Q</b> / <b>F</b> abilities (aim with the mouse) · <b>H</b> hide this help</p>
-      <p>Red footprints show where survivors ran. Red rings are noises. Down every survivor and lock them in cages before they repair enough radios and escape.</p>` : `
+      <p>Red footprints show where survivors ran. Red rings are noises. Down every survivor and lock them in cages before they repair enough radios and escape.</p>
+      <p>Train yard: when the train's red lights flash, every door and window locks 5s later, for 15s. Nobody gets in or out.</p>` : `
       <h3>Survivor controls</h3>
       <p><b>WASD</b> move · <b>Shift</b> walk quietly (no footprints) · hold <b>E</b> to repair, heal, rescue or open a gate</p>
       <p><b>E</b> also climbs windows and pulls down pallets (stuns the hunter if it lands on them)</p>
       <p><b>Space</b> or <b>click</b> when the needle is in the zone · <b>Q</b> ability · <b>H</b> hide this help</p>
       <p>Repair enough radios to power the exit gates, open one and run out. The red heartbeat means the hunter is close.</p>
-      <p>Carnival: press <b>E</b> at a roller coaster station to ride (4 seats). The hunter can't hit riders, and you can heal each other on the ride.</p>`;
+      <p>Carnival: press <b>E</b> at a roller coaster station to ride (4 seats). The hunter can't hit riders, and you can heal each other on the ride.</p>
+      <p>Train yard: walk into the old train. When its red lights flash, every door and window locks 5s later, for 15s.</p>`;
     this.help.classList.remove('hidden');
     setTimeout(() => this.help.classList.add('hidden'), 12000);
   }
@@ -221,6 +223,11 @@ export class HUD {
         x.fillStyle = '#f2c94c';
         for (const st of m.coaster) x.fillRect(st.x * s - 2.5, st.y * s - 2.5, 5, 5);
       }
+      // Train carriages and their doors.
+      for (const tc of m.train) {
+        x.fillStyle = 'rgba(120,60,60,0.5)';
+        x.fillRect(tc.tx0 * TILE * s, tc.ty0 * TILE * s, (tc.tx1 - tc.tx0 + 1) * TILE * s, (tc.ty1 - tc.ty0 + 1) * TILE * s);
+      }
       this.miniBase = b;
     }
     const c = this.mini.getContext('2d')!;
@@ -234,6 +241,11 @@ export class HUD {
     for (const gt of g.gates) { c.fillStyle = gt.open ? '#6fffb0' : g.powered ? '#ffd54a' : '#555'; c.fillRect(gt.lever.x * s - 3, gt.lever.y * s - 3, 6, 6); }
     for (const cg of g.cages) { c.strokeStyle = cg.occ >= 0 ? '#ff8a3d' : '#888'; c.strokeRect(cg.x * s - 3, cg.y * s - 3, 6, 6); }
     if (g.hatch) dot(g.hatch.x, g.hatch.y, 4, '#b38cff');
+    if (g.train && (g.train.phase === 'locked' || (g.train.phase === 'warn' && Math.sin(now * 14) > 0))) {
+      c.strokeStyle = '#ff3b30'; c.lineWidth = 1.5;
+      for (const tc of m.train) c.strokeRect(tc.tx0 * TILE * s, tc.ty0 * TILE * s, (tc.tx1 - tc.tx0 + 1) * TILE * s, (tc.ty1 - tc.ty0 + 1) * TILE * s);
+      c.lineWidth = 1;
+    }
     if (g.coaster) { const cp = coasterPoint(m, g.coaster.pos); dot(cp.x, cp.y, 3.5, '#ff8a3d'); }
     const iAmHunter = me.role === 'hunter';
     for (const pg of g.pings) {
@@ -283,8 +295,21 @@ export class HUD {
       case 'ballastOn': sfx.rescued(); this.toast(`A sandbag slows ${name}'s balloon`, 'good'); break;
       case 'vanish': if (!iAmHunter) sfx.calibShow(); if (who === me?.id) this.toast('You vanished: the hunter cannot see you for 3s', 'good'); break;
       case 'reappear': if (who === me?.id) this.toast('You are visible again', 'bad'); break;
+      case 'trainWarn': if (nearTrain(g, me)) { sfx.chime(); this.toast('The train\'s red lights are flashing: it locks in 5s', 'bad'); } break;
+      case 'trainLock': if (nearTrain(g, me)) { sfx.pallet(); this.toast('The train is locked for 15s', 'bad'); } break;
+      case 'trainOpen': if (nearTrain(g, me)) { sfx.click(); this.toast('The train doors are open again', 'good'); } break;
     }
   }
 
   destroy() { this.el.remove(); }
+}
+
+/** Within about 15 tiles of a train carriage (train toasts only bother people nearby). */
+function nearTrain(g: Game, me: Player | undefined): boolean {
+  if (!me) return false;
+  return g.map.train.some(c => {
+    const dx = Math.max(c.tx0 * TILE - me.x, 0, me.x - (c.tx1 + 1) * TILE);
+    const dy = Math.max(c.ty0 * TILE - me.y, 0, me.y - (c.ty1 + 1) * TILE);
+    return Math.hypot(dx, dy) < 15 * TILE;
+  });
 }

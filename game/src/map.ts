@@ -11,6 +11,8 @@
 //   'K' big prop (tent, crate stack)     'O' round landmark (carousel, water tower)
 //   ',' path and '=' rails: floor, only painted differently
 //   'Y' roller coaster station (floor; the elevated track joins the stations in a loop)
+//   'D' train carriage door (open floor, solid while the train is locked). A carriage is a wall
+//       box with a column of D at both ends; the windows in its long walls lock with it.
 
 export const TILE = 40;
 
@@ -18,6 +20,8 @@ export type Axis = 'x' | 'y'; // direction a player moves when passing through
 
 export interface Spot { tx: number; ty: number; x: number; y: number }
 export interface Passage extends Spot { axis: Axis }
+/** A walk-in train carriage: tile bounds including its walls, doors at tx0 and tx1. */
+export interface TrainCar { tx0: number; ty0: number; tx1: number; ty1: number }
 export interface GateDef { tiles: Spot[]; lever: { x: number; y: number }; out: { x: number; y: number } }
 
 export interface MapData {
@@ -37,6 +41,8 @@ export interface MapData {
   hatchSpots: Spot[];
   /** Roller coaster stations in loop order (empty when the map has none). */
   coaster: Spot[];
+  /** Walk-in train carriages (empty when the map has none). */
+  train: TrainCar[];
 }
 
 export type Theme = 'plain' | 'carnival' | 'train';
@@ -63,7 +69,7 @@ export function parseMap(src: MapSource): MapData {
   const m: MapData = {
     id: src.id, name: src.name, theme: src.theme ?? 'plain', w, h, tiles,
     windows: [], pallets: [], radios: [], cages: [], gates: [],
-    hunterSpawn: center(1, 1), survivorSpawns: [], hatchSpots: [], coaster: [],
+    hunterSpawn: center(1, 1), survivorSpawns: [], hatchSpots: [], coaster: [], train: [],
   };
   const gateTiles: Spot[] = [];
   for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) {
@@ -108,7 +114,43 @@ export function parseMap(src: MapSource): MapData {
   const cx = (w * TILE) / 2, cy = (h * TILE) / 2;
   m.coaster.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
   if (m.coaster.length === 1) throw new Error('A roller coaster needs at least two stations');
+  m.train = findCars(w, h, at);
   return m;
+}
+
+/**
+ * Pair up the door columns of each carriage: a column of D tiles, floor to its right on the
+ * same rows, then another column of D tiles on exactly those rows.
+ */
+function findCars(w: number, h: number, at: (tx: number, ty: number) => string): TrainCar[] {
+  const cars: TrainCar[] = [];
+  const used = new Set<number>();
+  for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) {
+    if (at(tx, ty) !== 'D' || used.has(ty * w + tx)) continue;
+    let ty1 = ty;
+    while (at(tx, ty1 + 1) === 'D') ty1++;
+    let ex = tx + 1;
+    while (ex < w && at(ex, ty) !== 'D') {
+      if (isSolidStatic(at(ex, ty)) && at(ex, ty) !== 'R') throw new Error(`Train door at ${tx},${ty} has no matching door to its right`);
+      ex++;
+    }
+    for (let y = ty; y <= ty1; y++) {
+      if (at(ex, y) !== 'D') throw new Error(`Train doors at ${tx},${ty} and ${ex},${ty} must span the same rows`);
+      used.add(y * w + tx); used.add(y * w + ex);
+    }
+    if (at(ex, ty1 + 1) === 'D' || at(tx, ty - 1) === 'D' || at(ex, ty - 1) === 'D') throw new Error(`Train doors at ${tx},${ty} and ${ex},${ty} must span the same rows`);
+    cars.push({ tx0: tx, ty0: ty - 1, tx1: ex, ty1: ty1 + 1 });
+  }
+  return cars;
+}
+
+/** Index of the carriage whose inside (not its walls) holds this tile, or -1. */
+export function carAt(m: MapData, tx: number, ty: number): number {
+  return m.train.findIndex(c => tx > c.tx0 && tx < c.tx1 && ty > c.ty0 && ty < c.ty1);
+}
+/** True for the wall, door and window tiles of a carriage. */
+export function onTrainWall(m: MapData, tx: number, ty: number): boolean {
+  return m.train.some(c => tx >= c.tx0 && tx <= c.tx1 && ty >= c.ty0 && ty <= c.ty1 && (tx === c.tx0 || tx === c.tx1 || ty === c.ty0 || ty === c.ty1));
 }
 
 /** Tiles that always block movement. Windows and pallets are handled by the game state. */
