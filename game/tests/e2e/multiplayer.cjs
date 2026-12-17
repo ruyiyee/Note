@@ -41,8 +41,8 @@ const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log(
   await c.context().close();
 
   // Host is hunter by default; Alice and Bob are survivors. Bob picks the Actress.
-  await b.click('[data-char="actress"]');
-  await host.waitForFunction(() => [...document.querySelectorAll('.seat')].some(s => s.textContent.includes('Bob') && s.textContent.includes('Chameleon')));
+  await b.click('[data-char="magician"]');
+  await host.waitForFunction(() => [...document.querySelectorAll('.seat')].some(s => s.textContent.includes('Bob') && s.textContent.includes('Magician')));
   assert(true, 'character pick from a client reaches the host');
   // A client cannot become hunter while a human hunter exists.
   await a.click('[data-role="hunter"]');
@@ -141,11 +141,15 @@ const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log(
   await host.screenshot({ path: shots + 'mp-host-stunned.png' });
   await b.screenshot({ path: shots + 'mp-bob.png' });
 
-  // --- Bob disguises; the hunter sees a barrel (no label).
+  // --- Bob (Magician) vanishes: the host (hunter) no longer draws him, Alice still sees him.
+  await host.waitForFunction(id => { const p = window.__game.game.players.find(p => p.id === id); return p.act?.kind !== 'vault' && p.act?.kind !== 'palletVault'; }, ids.Bob);
   await b.keyboard.press('KeyQ');
   await sleep(500);
-  const disg = await host.evaluate(id => window.__game.game.players.find(p => p.id === id).disguiseT, ids.Bob);
-  assert(disg > 10, 'Bob is disguised');
+  const van = await host.evaluate(id => window.__game.game.players.find(p => p.id === id).vanishT, ids.Bob);
+  assert(van > 1.5, 'Bob vanished for 3s (' + van.toFixed(2) + ' left)');
+  const shown = await host.evaluate(id => window.__renderer.isDrawn(id), ids.Bob);
+  const shownA = await a.evaluate(id => window.__renderer.isDrawn(id), ids.Bob);
+  assert(!shown && shownA, 'the hunter cannot see Bob, Alice can');
 
   // --- Bob leaves: a bot takes over his survivor on the host.
   await b.context().close();

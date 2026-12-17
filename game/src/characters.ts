@@ -35,9 +35,9 @@ export const CHARACTERS: CharDef[] = [
   },
   {
     id: 'professor', role: 'hunter', name: 'Professor', color: '#2f3b4c', accent: '#e9e2c8',
-    blurb: 'Springs a pop quiz: nearby survivors are exposed and their radios get much harder.',
+    blurb: 'Springs a pop quiz: every survivor is exposed and nearby radios get much harder.',
     abilities: [
-      { id: 'popQuiz', key: 'Q', name: 'Pop quiz', desc: 'Survivors within 15 steps are revealed for 1.5s, and radios they are repairing take 1.5x as long for whatever is left.', cd: 60 },
+      { id: 'popQuiz', key: 'Q', name: 'Pop quiz', desc: 'Every survivor is revealed for 2s, and radios being repaired within 15 steps take 1.5x as long for whatever is left.', cd: 60 },
     ],
   },
   {
@@ -56,18 +56,18 @@ export const CHARACTERS: CharDef[] = [
     ],
   },
   {
-    id: 'actress', role: 'survivor', name: 'Chameleon Actress', color: '#7cc48b', accent: '#c94f8a',
-    blurb: 'Stands perfectly still and becomes a barrel. The hunter just sees a barrel.',
+    id: 'magician', role: 'survivor', name: 'Magician', color: '#3a2d5c', accent: '#d4af37',
+    blurb: 'A stage magician who can vanish into thin air, three times a night.',
     abilities: [
-      { id: 'disguise', key: 'Q', name: 'Disguise', desc: 'Standing still: turn into a barrel for up to 12s. Moving, acting or being hit ends it.', cd: 60 },
+      { id: 'vanish', key: 'Q', name: 'Vanish', desc: 'Turn invisible to the hunter for 3s (no footprints either). The hunter can still hit you by swinging where you are.', cd: 20, charges: 3 },
     ],
   },
   {
     id: 'balloon', role: 'survivor', name: 'Balloon Seller', color: '#8fd3ff', accent: '#ff6fae',
-    blurb: 'Knows balloons inside out: frees caged teammates twice as fast (3s instead of 6s).',
-    rescueMul: 2,
+    blurb: 'Knows balloons inside out: frees caged teammates in 1s instead of 3s.',
+    rescueMul: 3,
     abilities: [
-      { id: 'ballast', key: 'Q', name: 'Ballast', desc: 'Tie a sandbag to the balloon of a caged teammate near you: their cage rises at half speed for 15s.', cd: 80 },
+      { id: 'ballast', key: 'Q', name: 'Ballast', desc: 'Tie a sandbag to the nearest cage, empty or not. The next teammate locked in it rises at half speed for 15s.', cd: 80 },
     ],
   },
 ];

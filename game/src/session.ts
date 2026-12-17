@@ -35,7 +35,8 @@ export function encodeSnap(g: Game) {
     radios: g.radios.map(r => [r.prog, r.done ? 1 : 0, r.quiz ? 1 : 0]),
     pallets: g.pallets.map(p => p.state),
     gates: g.gates.map(gt => [gt.prog, gt.open ? 1 : 0]),
-    cages: g.cages.map(c => c.occ),
+    cages: g.cages.map(c => [c.occ, c.ballast ? 1 : 0]),
+    coaster: g.coaster,
   });
 }
 export type Snap = ReturnType<typeof encodeSnap>;
@@ -46,7 +47,8 @@ export function applySnap(g: Game, s: Snap) {
   s.radios.forEach(([prog, done, quiz]: number[], i: number) => { const r = g.radios[i]; if (r) { r.prog = prog; r.done = !!done; r.quiz = !!quiz; } });
   s.pallets.forEach((st: any, i: number) => { if (g.pallets[i]) g.pallets[i].state = st; });
   s.gates.forEach(([prog, open]: number[], i: number) => { const gt = g.gates[i]; if (gt) { gt.prog = prog; gt.open = !!open; } });
-  s.cages.forEach((occ: number, i: number) => { if (g.cages[i]) g.cages[i].occ = occ; });
+  if (s.coaster && g.coaster) Object.assign(g.coaster, s.coaster);
+  s.cages.forEach(([occ, ballast]: number[], i: number) => { const c = g.cages[i]; if (c) { c.occ = occ; c.ballast = !!ballast; } });
   for (const sp of s.players as Player[]) {
     const p = byId(g, sp.id);
     if (!p) continue;

@@ -34,10 +34,12 @@ In the lobby, pick hunter or survivor, choose a character and a map, add bots to
 
 - The hunter **wakes up 10 seconds** after the start. Until then the hunter sees a black screen with red gothic lines and cannot move.
 - Survivors repair radios. One radio takes **70 seconds** alone. During repairs a dial appears: press Space when the needle is in the bright zone. A miss sets the radio back and makes noise.
-- Radios needed: number of survivors + 2 (2 when there is only one survivor). When they are done, the **exit gates** get power. Opening a gate takes 18 seconds, then survivors escape through the exit.
+- Radios needed: number of survivors + 1 (2 for one survivor, 5 for four). When they are done, the **exit gates** get power. Opening a gate takes 18 seconds, then survivors escape through the exit.
 - A hit **wounds** a survivor; a second hit **knocks them down**. The hunter carries them to a **balloon cage**.
 - Cage: **90 seconds** before it flies away the first time, **40 seconds** the second time, and the **third time is immediate**.
-- **Rescue** from a cage takes **6 seconds** (the Balloon Seller takes 3). Healing a wounded teammate takes 10 seconds, a downed one 12.
+- **Rescue** from a cage takes **3 seconds** (the Balloon Seller takes 1). Healing a wounded teammate takes 8 seconds, a downed one 10.
+- Hunter: swing wind-up 0.3 s; after a hit the hunter wipes the weapon for 2.5 s, after a miss recovers for 1.5 s. Picking up a downed survivor and putting them in a cage take 1 s each.
+- **Roller coaster (carnival):** four stations joined by an elevated loop. The car waits 4 s at each station and holds 4 survivors. Press E at a station to get on and at the next stop to get off. The hunter can't hit riders, and riders can heal each other.
 - **Hatch:** when only one survivor is left, a hatch opens on the map and they can escape through it.
 - Windows can be vaulted. Pallets can be dropped on the hunter to stun them; the hunter breaks dropped pallets.
 - Bushes, hay and snowbanks hide survivors from a hunter further than about 2.5 tiles away.
@@ -46,17 +48,17 @@ In the lobby, pick hunter or survivor, choose a character and a map, add bots to
 
 Hunters:
 - **Clockmaker:** *Set clock* (Q, 8 s recharge) places up to 3 clocks. *Wind back* (F, 50 s) teleports to the clock nearest the mouse; survivors near it hear a chime.
-- **Professor:** *Pop quiz* (Q, 60 s) reveals survivors within 15 steps for 1.5 s, and radios they are repairing take 1.5× as long for whatever is left.
+- **Professor:** *Pop quiz* (Q, 60 s) reveals every survivor on the map for 2 s, and radios being repaired within 15 steps take 1.5× as long for whatever is left.
 
 Survivors:
 - **Doctor:** heals others twice as fast. *Self-heal* (Q, once per game): heal yourself, or get back up when knocked down.
 - **Toymaker:** *Wind-up robot* (Q, 80 s) decodes a radio at half speed for 25 s. The hunter can smash it.
-- **Chameleon Actress:** *Disguise* (Q, 60 s) turns into a barrel while standing still, for up to 12 s.
-- **Balloon Seller:** rescues twice as fast (3 s). *Ballast* (Q, 80 s) makes a caged teammate's cage rise at half speed for 15 s.
+- **Magician:** *Vanish* (Q, 3 times per game, 20 s recharge) makes them invisible to the hunter for 3 s, with no footprints. A swing in the right place still hits.
+- **Balloon Seller:** rescues in 1 s. *Ballast* (Q, 80 s) ties a sandbag to the nearest cage, empty or not; the next survivor locked in it rises at half speed for 15 s from that moment.
 
 ### Maps
 
-Both maps are 100 × 72 tiles: four districts joined by a cross of open avenues, with the hunter starting in the middle. There are 11 radios, 8 cages and 2 exit gates far apart.
+Both maps are 112 × 80 tiles (5× the area of the first versions): four districts joined by a cross of wide avenues, with the hunter starting in the middle. There are 11 radios, 8 cages spread as far apart as possible, and 2 exit gates far apart.
 
 - **Abandoned Carnival:** a carousel, a working ferris wheel, a big top circus tent and a haunted house (one per district), plus striped tents, booths, a fun house, hay bales and a lamp-lit midway.
 - **Snowy Train Yard:** rows of parked trains with two steam locomotives, a station, a brick engine shed, a signal tower, water towers and crate stacks, with falling snow.
@@ -95,6 +97,7 @@ npm run peer-server &                          # local PeerJS broker on 127.0.0.
 node tests/e2e/multiplayer.cjs                 # 3 browsers: host + 2 clients over WebRTC
 node tests/e2e/five-players.cjs                 # full room of 5, a sixth is turned away
 node tests/e2e/landmarks.cjs                   # screenshots of every landmark on both maps
+node tests/e2e/coaster.cjs                     # ride the roller coaster and get off at the next station
 node tests/e2e/custom-model.cjs                # needs a test model, see the comment at its top
 ```
 
@@ -112,5 +115,5 @@ Screenshots go to `tests/e2e/shots/` (ignored by git).
 ## Known limits
 
 - Some strict networks (certain office or school networks) block peer-to-peer connections. There is no relay (TURN) server, because the free ones are unreliable.
-- Bots are decent but not clever. A bot hunter is a little slower than a human one (85% speed, 88% against 3 survivors, 92% against 4). In bot-only test games on the big maps, survivors won or drew about 60–75% with 3–4 survivors and the hunter won most games against 1.
+- Bots are decent but not clever. Bot survivors heal wounded teammates nearby and stand still while being healed, jump on the roller coaster when chased, and the Magician vanishes when the hunter gets close. A bot hunter's speed depends on the number of survivors (80%, 85%, 98% and 110% of normal for 1 to 4), tuned so bot survivors win about 60% of bot-only games.
 - The bigger maps draw more objects: about 260 draw calls a frame on the carnival and 600 on the train yard (was 120 and 220). Fine on recent Macs; if an older one stutters, the train cars are the first thing to merge.

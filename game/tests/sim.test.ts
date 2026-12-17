@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { parseMap, findPath, TILE, tileAt, isSolidStatic } from '../src/map';
 import { MAPS } from '../src/maps';
 import { carnival } from '../src/maps/carnival';
-import { createGame, step, Input, emptyInput, Seat, byId, contextAction, Game } from '../src/sim';
+import { createGame, step, Input, emptyInput, Seat, byId, contextAction, Game, canSee, T } from '../src/sim';
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 import { botInputs } from '../src/bots';
 
 const map = parseMap(carnival);
@@ -47,6 +48,10 @@ describe('maps', () => {
           expect(ok, JSON.stringify(r)).toBe(true);
         }
       });
+      it('no window or pallet sits next to a radio, cage, gate lever or coaster station (it would take the E press)', () => {
+        const spots = [...m.radios, ...m.cages, ...m.coaster, ...m.gates.map(g => g.lever)];
+        for (const p of [...m.windows, ...m.pallets]) for (const o of spots) expect(Math.hypot(p.x - o.x, p.y - o.y), `${p.tx},${p.ty}`).toBeGreaterThan(TILE * 2);
+      });
       it('windows and pallets have room on both sides', () => {
         for (const p of [...m.windows, ...m.pallets]) {
           const [dx, dy] = p.axis === 'x' ? [1, 0] : [0, 1];
@@ -61,11 +66,11 @@ describe('maps', () => {
 });
 
 describe('rules', () => {
-  it('needs 2 radios for one survivor, survivors+2 otherwise', () => {
+  it('needs survivors + 1 radios', () => {
     expect(createGame(map, seats(1)).required).toBe(2);
-    expect(createGame(map, seats(2)).required).toBe(4);
-    expect(createGame(map, seats(3)).required).toBe(5);
-    expect(createGame(map, seats(4)).required).toBe(6);
+    expect(createGame(map, seats(2)).required).toBe(3);
+    expect(createGame(map, seats(3)).required).toBe(4);
+    expect(createGame(map, seats(4)).required).toBe(5);
   });
 
   it('four survivors start in four different places', () => {
@@ -208,15 +213,15 @@ describe('rules', () => {
     ({ x: b.x, y: b.y } = beside(c));
     const inp = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()], [3, emptyInput()]]);
     inp.get(3)!.interact = true;
-    run(g, 5.5, inp);
-    expect(a.state).toBe('caged'); // a normal rescue takes 6 seconds
-    run(g, 0.7, inp);
+    run(g, 2.7, inp);
+    expect(a.state).toBe('caged'); // a normal rescue takes 3 seconds
+    run(g, 0.5, inp);
     expect(a.state).toBe('free');
     expect(a.invulnT).toBeGreaterThan(0);
     expect(c.occ).toBe(-1);
   });
 
-  it('Balloon Seller rescues in half the time and slows a cage with Ballast', () => {
+  it('Balloon Seller rescues in 1 second and slows a cage with Ballast', () => {
     const g = createGame(map, [...seats(1, false), { id: 3, name: 'B', role: 'survivor', char: 'balloon', bot: false }], 1);
     g.time = 11;
     const a = byId(g, 2)!, b = byId(g, 3)!;
@@ -231,10 +236,34 @@ describe('rules', () => {
     run(g, 6, inp);
     expect(a.cageProg - p0).toBeCloseTo(6 / 90 / 2, 3);
     inp.get(3)!.interact = true;
-    run(g, 2.8, inp);
+    run(g, 0.8, inp);
     expect(a.state).toBe('caged');
     run(g, 0.4, inp);
-    expect(a.state).toBe('free'); // 3 seconds instead of 6
+    expect(a.state).toBe('free'); // 1 second instead of 3
+  });
+
+  it('a sandbag tied to an empty cage slows the next survivor put in it, from that moment', () => {
+    const g = createGame(map, [...seats(1, false), { id: 3, name: 'B', role: 'survivor', char: 'balloon', bot: false }], 1);
+    g.time = 11;
+    const h = byId(g, 1)!, s = byId(g, 2)!, b = byId(g, 3)!;
+    const c = g.cages[0];
+    ({ x: b.x, y: b.y } = beside(c));
+    const inp = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()], [3, emptyInput()]]);
+    step(g, inp, DT);
+    inp.get(3)!.nQ++; step(g, inp, DT);
+    expect(c.ballast).toBe(true);
+    expect(b.cd[0]).toBeGreaterThan(70);
+    run(g, 20, inp); // waiting does not use it up
+    expect(c.ballast).toBe(true);
+    s.state = 'carried'; s.carriedBy = 1; h.carrying = 2; h.act = null;
+    ({ x: h.x, y: h.y } = beside(c));
+    inp.get(1)!.nInteract++; run(g, 1.2, inp);
+    expect(s.state).toBe('caged');
+    expect(c.ballast).toBe(false);
+    expect(s.ballastT).toBeGreaterThan(14);
+    const p0 = s.cageProg;
+    run(g, 6, inp);
+    expect(s.cageProg - p0).toBeCloseTo(6 / 90 / 2, 3);
   });
 
   it('cage times: 90s the first time, 40s the second, at once the third', () => {
@@ -246,7 +275,7 @@ describe('rules', () => {
     const cageOnce = () => {
       s.state = 'carried'; s.carriedBy = 1; h.carrying = 2; h.act = null;
       ({ x: h.x, y: h.y } = beside(c));
-      inp.get(1)!.nInteract++; run(g, 1, inp);
+      inp.get(1)!.nInteract++; run(g, 1.2, inp);
     };
     step(g, inp, DT);
     cageOnce();
@@ -265,26 +294,32 @@ describe('rules', () => {
     g2.time = 11; s2.state = 'carried'; s2.carriedBy = 1; h2.carrying = 2;
     ({ x: h2.x, y: h2.y } = beside(g2.cages[0]));
     const inp2 = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()]]);
-    step(g2, inp2, DT); inp2.get(1)!.nInteract++; for (let i = 0; i < 60; i++) step(g2, inp2, DT);
+    step(g2, inp2, DT); inp2.get(1)!.nInteract++; for (let i = 0; i < 70; i++) step(g2, inp2, DT);
     expect(s2.state).toBe('eliminated');
   });
 
-  it('Professor pop quiz reveals nearby survivors and halves the rest of their radio', () => {
-    const g = createGame(map, [{ id: 1, name: 'P', role: 'hunter', char: 'professor', bot: false }, { id: 2, name: 'S', role: 'survivor', char: 'doctor', bot: false }], 1);
+  it('Professor pop quiz reveals every survivor for 2s and slows nearby radios 1.5x', () => {
+    const g = createGame(map, [{ id: 1, name: 'P', role: 'hunter', char: 'professor', bot: false }, { id: 2, name: 'S', role: 'survivor', char: 'doctor', bot: false },
+      { id: 3, name: 'Far', role: 'survivor', char: 'toymaker', bot: false }], 1);
     g.time = 11;
-    const h = byId(g, 1)!, s = byId(g, 2)!;
+    const h = byId(g, 1)!, s = byId(g, 2)!, far = byId(g, 3)!;
+    const r2 = [...g.radios].sort((a, b) => dist(b, g.radios[0]) - dist(a, g.radios[0]))[0];
+    ({ x: far.x, y: far.y } = beside(r2));
     const r = g.radios[0];
     ({ x: s.x, y: s.y } = beside(r));
     h.x = s.x + 300; h.y = s.y;
-    const inp = new Map<number, Input>([[1, emptyInput()], [2, { ...emptyInput(), interact: true }]]);
+    const inp = new Map<number, Input>([[1, emptyInput()], [2, { ...emptyInput(), interact: true }], [3, { ...emptyInput(), interact: true }]]);
     step(g, inp, DT);
-    s.nextCalib = 1000; // no timing checks in this test
+    s.nextCalib = 1000; far.nextCalib = 1000; // no timing checks in this test
     run(g, 10, inp);
     const p0 = r.prog;
     inp.get(1)!.nQ++; step(g, inp, DT);
-    expect(s.revealT).toBeGreaterThan(1.4);
+    expect(s.revealT).toBeGreaterThan(1.9);
+    expect(far.revealT).toBeGreaterThan(1.9); // revealed anywhere on the map
+    expect(canSee(g, h, far)).toBe(true);
     expect(r.quiz).toBe(true);
-    run(g, 1.6, inp);
+    expect(r2.quiz).toBe(false); // but only nearby radios are slowed
+    run(g, 2.1, inp);
     expect(s.revealT).toBe(0);
     const p1 = r.prog;
     run(g, 7, inp);
@@ -340,6 +375,104 @@ describe('rules', () => {
     inp.get(1)!.nF++; run(g, 1.4, inp);
     expect(Math.hypot(h.x - start.x, h.y - start.y)).toBeLessThan(2);
     expect(g.pings.some(p => p.kind === 'chime')).toBe(true);
+  });
+});
+
+describe('new rules (Dec 17)', () => {
+  it('timings: rescue 3s, heal 8s / 10s, wipe 2.5s, miss 1.5s, pick up and cage 1s', () => {
+    expect([T.rescue, T.healInjured, T.healDowned, T.wipe, T.miss, T.pickup, T.cageTime]).toEqual([3, 8, 10, 2.5, 1.5, 1, 1]);
+  });
+
+  it('Magician vanishes 3 times for 3s each, with a 20s recharge, and is hidden from the hunter', () => {
+    const g = createGame(map, [{ id: 1, name: 'H', role: 'hunter', char: 'clockmaker', bot: false }, { id: 2, name: 'M', role: 'survivor', char: 'magician', bot: false }], 1);
+    g.time = 11;
+    const h = byId(g, 1)!, m = byId(g, 2)!;
+    m.x = OPEN.x; m.y = OPEN.y; h.x = OPEN.x + 120; h.y = OPEN.y;
+    const inp = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()]]);
+    step(g, inp, DT);
+    expect(canSee(g, h, m)).toBe(true);
+    for (let use = 0; use < 3; use++) {
+      inp.get(2)!.nQ++; step(g, inp, DT);
+      expect(m.vanishT).toBeGreaterThan(2.9);
+      expect(canSee(g, h, m)).toBe(false);
+      expect(canSee(g, m, h)).toBe(true);
+      run(g, 3.1, inp);
+      expect(m.vanishT).toBe(0);
+      expect(canSee(g, h, m)).toBe(true);
+      inp.get(2)!.nQ++; step(g, inp, DT);
+      expect(m.vanishT).toBe(0); // still recharging
+      run(g, 17, inp);
+    }
+    expect(m.charges[0]).toBe(0);
+    inp.get(2)!.nQ++; step(g, inp, DT);
+    expect(m.vanishT).toBe(0); // all three used
+  });
+
+  it('a vanished Magician can still be hit by a swing in the right place', () => {
+    const g = createGame(map, [{ id: 1, name: 'H', role: 'hunter', char: 'clockmaker', bot: false }, { id: 2, name: 'M', role: 'survivor', char: 'magician', bot: false }], 1);
+    g.time = 11;
+    const h = byId(g, 1)!, m = byId(g, 2)!;
+    m.x = OPEN.x; m.y = OPEN.y; h.x = OPEN.x - 40; h.y = OPEN.y; h.f = 0;
+    const inp = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()]]);
+    step(g, inp, DT);
+    inp.get(2)!.nQ++; step(g, inp, DT);
+    m.x = OPEN.x; m.y = OPEN.y;
+    inp.get(1)!.nAttack++; run(g, 0.4, inp);
+    expect(m.hp).toBe(1);
+    expect(m.vanishT).toBe(0); // being hit ends it
+  });
+
+  it('roller coaster: board at a station, safe from the hunter, heal on board, get off at the next station', () => {
+    expect(map.coaster.length).toBe(4);
+    const g = createGame(map, [...seats(1, false), { id: 3, name: 'B', role: 'survivor', char: 'doctor', bot: false }], 1);
+    g.time = 11;
+    const c = g.coaster!;
+    const a = byId(g, 2)!, b = byId(g, 3)!, h = byId(g, 1)!;
+    const st = map.coaster[c.at];
+    a.x = st.x + 20; a.y = st.y; b.x = st.x - 20; b.y = st.y; a.hp = 1;
+    const inp = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()], [3, emptyInput()]]);
+    step(g, inp, DT);
+    expect(contextAction(g, a)?.kind).toBe('board');
+    inp.get(2)!.nInteract++; inp.get(3)!.nInteract++; step(g, inp, DT);
+    expect(a.ride).toBeGreaterThanOrEqual(0);
+    expect(b.ride).toBeGreaterThanOrEqual(0);
+    run(g, T.coasterWait, inp); // the car leaves
+    expect(c.wait).toBe(0);
+    // The hunter stands right next to a rider and swings: no hit.
+    run(g, 0.5, inp);
+    h.x = a.x - 30; h.y = a.y; h.f = 0;
+    inp.get(1)!.nAttack++; step(g, inp, DT);
+    run(g, 0.4, inp);
+    expect(a.hp).toBe(1);
+    expect(a.state).toBe('free');
+    // The doctor heals the rider next to them while moving (8s / 2 = 4s).
+    inp.get(3)!.interact = true; inp.get(3)!.nInteract++;
+    run(g, 4.3, inp);
+    expect(a.hp).toBe(2);
+    inp.get(3)!.interact = false;
+    // Wait for the next station and get off there.
+    const first = c.at;
+    for (let i = 0; i < 60 * 30 && c.at === first; i++) step(g, inp, DT);
+    expect(c.at).not.toBe(first);
+    expect(c.wait).toBeGreaterThan(0);
+    expect(contextAction(g, a)?.kind).toBe('leave');
+    inp.get(2)!.nInteract++; step(g, inp, DT);
+    expect(a.ride).toBe(-1);
+    expect(dist(a, map.coaster[c.at])).toBeLessThan(60);
+    expect(c.seats.filter(x => x >= 0).length).toBe(1);
+  });
+
+  it('bot teammates come and heal a wounded survivor', () => {
+    const g = createGame(map, [{ id: 1, name: 'H', role: 'hunter', char: 'clockmaker', bot: false }, { id: 2, name: 'Me', role: 'survivor', char: 'toymaker', bot: false },
+      { id: 3, name: 'Bot', role: 'survivor', char: 'balloon', bot: true }], 1);
+    g.time = 11;
+    const h = byId(g, 1)!, me = byId(g, 2)!, bot = byId(g, 3)!;
+    me.x = OPEN.x; me.y = OPEN.y; me.hp = 1;
+    bot.x = OPEN.x + 200; bot.y = OPEN.y;
+    h.x = map.w * TILE - 200; h.y = map.h * TILE - 200;
+    const inputs = new Map<number, Input>([[1, emptyInput()], [2, emptyInput()]]);
+    for (let i = 0; i < 60 * 14 && me.hp === 1; i++) { botInputs(g, DT, inputs); step(g, inputs, DT); }
+    expect(me.hp).toBe(2);
   });
 });
 

@@ -1,16 +1,19 @@
 """Generate the two big maps (src/maps/carnival.ts and src/maps/trainYard.ts).
 
-Each map is 100 x 72 tiles: four 46 x 34 districts (the original small layout,
-mirrored so the districts differ), joined by a cross of open avenues through
-the middle. Every district gets its own landmark. Radios, cages, hatch spots,
-spawns and gates are then placed on free floor.
+Each map is 112 x 80 tiles (5x the area of the first 50 x 36 maps): four 46 x 34
+districts (the original small layout, mirrored so the districts differ), joined
+by a cross of wide avenues through the middle. Every district gets its own
+landmark. Radios, hatch spots, spawns and gates are then placed on free floor,
+and the cages are spread out as far from each other as possible. The carnival
+also gets four roller coaster stations (Y).
 
 Run:  python3 tools/make-maps.py   (from game/), then npm test.
 """
 import os
 
 QW, QH = 46, 34              # district interior size
-W, H = 2 + QW + 4 + QW + 2, 1 + QH + 2 + QH + 1   # 100 x 72
+AW, AH = 16, 10              # avenue width (vertical one) and height (horizontal one)
+W, H = 2 + QW + AW + QW + 2, 1 + QH + AH + QH + 1   # 112 x 80
 VX0, HY0 = 2 + QW, 1 + QH    # first column of the vertical avenue, first row of the horizontal one
 
 # ---------------------------------------------------------------- districts
@@ -76,7 +79,7 @@ SPOTS = {
 def place(g, quad, mx, my):
     """Copy a district into quadrant (qx, qy) of the big grid, mirrored as asked."""
     qx, qy = quad
-    ox, oy = (2 if qx == 0 else VX0 + 4), (1 if qy == 0 else HY0 + 2)
+    ox, oy = (2 if qx == 0 else VX0 + AW), (1 if qy == 0 else HY0 + AH)
     for y in range(QH):
         for x in range(QW):
             sx = QW - 1 - x if mx else x
@@ -86,7 +89,7 @@ def place(g, quad, mx, my):
 def to_big(quad, mx, my, x, y):
     """District coordinates (50 x 36 layout) to big-map coordinates."""
     qx, qy = quad
-    ox, oy = (2 if qx == 0 else VX0 + 4), (1 if qy == 0 else HY0 + 2)
+    ox, oy = (2 if qx == 0 else VX0 + AW), (1 if qy == 0 else HY0 + AH)
     ix, iy = x - 2, y - 1
     if mx: ix = QW - 1 - ix
     if my: iy = QH - 1 - iy
@@ -137,28 +140,47 @@ def build(theme):
     for y in range(H): g[y][1] = '#'; g[y][W - 2] = '#'
     for q, mx, my in QUADS: place(g, q, mx, my)
     sp = SPOTS[theme]
-    # Avenues: paths (carnival) or rails carried across (train), with lamps, trees and drifts.
+    # Avenues: a lamp-lit midway with booths (carnival) or rails carried across (train).
+    cx, cy = VX0 + AW // 2, HY0 + AH // 2      # centre of the cross
+    in_h = lambda y: HY0 <= y < HY0 + AH
+    in_v = lambda x: VX0 <= x < VX0 + AW
     if theme == 'carnival':
         for y in range(1, H - 1):
-            for x in (VX0 + 1, VX0 + 2): g[y][x] = ','
+            for x in (cx - 1, cx): g[y][x] = ','
         for x in range(2, W - 2):
-            for y in (HY0, HY0 + 1): g[y][x] = ','
-        for y in range(4, H - 4, 9):
-            if HY0 - 3 <= y <= HY0 + 4: continue
-            g[y][VX0] = 'T'; g[y + 4][VX0 + 3] = 'T'
-        for x in range(8, W - 8, 14):
-            if VX0 - 4 <= x <= VX0 + 7: continue
-            g[HY0][x] = 'b'
+            for y in (cy - 1, cy): g[y][x] = ','
+        for y in range(4, H - 4, 8):
+            if HY0 - 2 <= y < HY0 + AH + 2: continue
+            g[y][VX0 + 2] = 'T'; g[y + 4][VX0 + AW - 3] = 'T'
+        for x in range(8, W - 8, 10):
+            if VX0 - 2 <= x < VX0 + AW + 2: continue
+            g[HY0 + 1][x] = 'T' if (x // 10) % 2 else 'b'; g[HY0 + AH - 2][x + 5] = 'b'
+        # Game booths with pallets along the midway.
+        for y in (6, 16, 24, H - 8, H - 18, H - 26):
+            for x0 in (VX0 + 1, VX0 + AW - 6):
+                for i in range(5): g[y][x0 + i] = '#'
+                g[y][x0 + 2] = 'P'
+        for x in (12, 26, W - 13, W - 27):
+            for y0 in (HY0 + 1, HY0 + AH - 4):
+                for i in range(3): g[y0 + i][x] = '#'
+                g[y0 + 1][x] = 'W' if x < 20 or x > W - 20 else 'P'
     else:
         for y in range(1, H - 1):
-            if g[y][VX0 - 1] == '=' and g[y][VX0 + 4] == '=':
-                for x in range(VX0, VX0 + 4): g[y][x] = '='
-        for y in range(5, H - 5, 11):
-            if HY0 - 3 <= y <= HY0 + 4 or g[y][VX0] == '=': continue
-            g[y][VX0] = 'T'; g[y][VX0 + 3] = 'b'
-        for x in range(9, W - 9, 15):
-            if VX0 - 4 <= x <= VX0 + 7: continue
-            g[HY0 + 1][x] = 'b'
+            if g[y][VX0 - 1] == '=' and g[y][VX0 + AW] == '=':
+                for x in range(VX0, VX0 + AW): g[y][x] = '='
+        for y in range(5, H - 5, 9):
+            if HY0 - 2 <= y < HY0 + AH + 2 or g[y][VX0 + 1] == '=': continue
+            g[y][VX0 + 1] = 'T'; g[y][VX0 + AW - 2] = 'b'
+        for x in range(9, W - 9, 12):
+            if VX0 - 2 <= x < VX0 + AW + 2: continue
+            g[HY0 + 1][x] = 'b'; g[HY0 + AH - 2][x + 6] = 'T'
+        # Crate stacks and a few fences with gaps in the avenues.
+        for (x, y) in [(VX0 + 4, 8), (VX0 + AW - 6, 25), (VX0 + 4, H - 10), (VX0 + AW - 6, H - 27), (18, HY0 + 3), (W - 20, HY0 + 5)]:
+            if all(g[yy][xx] == '.' for yy in range(y - 1, y + 3) for xx in range(x - 1, x + 3)): blk(g, x, y, 2, 2, 'K')
+        for x in (30, W - 31):
+            for y0 in (HY0 + 1, HY0 + AH - 4):
+                for i in range(3): g[y0 + i][x] = '#'
+                g[y0 + 1][x] = 'W' if y0 == HY0 + 1 else 'P'
     # One landmark per district.
     if theme == 'carnival':
         # The carousel sits in the middle of every district (tiles 23..26, 16..19). Keep it in one,
@@ -189,9 +211,6 @@ def build(theme):
         for i in idx:
             x, y = find_free(g, *to_big(q, mx, my, *sp['R'][i]))
             g[y][x] = 'R'
-        for c in sp['C'][:2] if q[0] == q[1] else sp['C'][2:]:
-            x, y = find_free(g, *to_big(q, mx, my, *c))
-            g[y][x] = 'C'
         for c in sp['X'][:2] if q[1] == 0 else sp['X'][1:]:
             x, y = find_free(g, *to_big(q, mx, my, *c), margin=0)
             g[y][x] = 'X'
@@ -200,8 +219,28 @@ def build(theme):
             x, y = find_free(g, *to_big(q, mx, my, *c), margin=0)
             g[y][x] = 'S'
     # Hunter starts in the middle.
-    x, y = find_free(g, VX0 + 1, HY0, margin=0)
+    x, y = find_free(g, cx, cy, margin=0)
     g[y][x] = 'H'
+    # Roller coaster stations (carnival): one at each end of the cross, joined by an elevated loop.
+    if theme == 'carnival':
+        for (px, py) in [(cx + 4, 4), (W - 7, cy + 3), (cx - 5, H - 5), (6, cy - 4)]:
+            x, y = find_free(g, px, py, margin=1)
+            g[y][x] = 'Y'
+    # Cages: 8, each as far as possible from the others, the spawns and the gates.
+    avoid = [(x, y) for y in range(H) for x in range(W) if g[y][x] in 'SHY']
+    avoid += [(2, 26), (W - 3, H - 9)] if theme == 'carnival' else [(2, 8), (W - 3, H - 11)]
+    cand = [(x, y) for y in range(3, H - 3) for x in range(4, W - 4)
+            if all(g[yy][xx] in '.,' for yy in range(y - 1, y + 2) for xx in range(x - 1, x + 2))]
+    cages = []
+    start = min(cand, key=lambda c: (c[0] - 20) ** 2 + (c[1] - 18) ** 2)
+    cages.append(start)
+    while len(cages) < 8:
+        def score(c):
+            d1 = min((c[0] - a) ** 2 + (c[1] - b) ** 2 for a, b in cages)
+            d2 = min((c[0] - a) ** 2 + (c[1] - b) ** 2 for a, b in avoid)
+            return min(d1, 4 * d2)
+        cages.append(max(cand, key=score))
+    for x, y in cages: g[y][x] = 'C'
     # Gates: one top-left, one bottom-right, far apart.
     gates = [('L', (26, 27)), ('R', (H - 9, H - 8))] if theme == 'carnival' else [('L', (8, 9)), ('R', (H - 11, H - 10))]
     for side, ys in gates:
@@ -212,6 +251,14 @@ def build(theme):
             else:
                 g[y][W - 2] = 'G'; g[y][W - 1] = 'E'
                 g[y][W - 3] = '.'
+    # Windows and pallets right next to something you hold E at (radio, cage, gate lever, coaster
+    # station) would take the key press, so those become plain wall.
+    for y in range(H):
+        for x in range(W):
+            if g[y][x] in 'RCY' or (g[y][x] == '.' and (g[y][x - 1] == 'G' or (x + 1 < W and g[y][x + 1] == 'G'))):
+                for yy in range(y - 2, y + 3):
+                    for xx in range(x - 2, x + 3):
+                        if 0 <= yy < H and 0 <= xx < W and g[yy][xx] in 'WP': g[yy][xx] = '#'
     fix_passages(g)
     return [''.join(r) for r in g]
 

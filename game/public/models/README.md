@@ -3,7 +3,7 @@
 Put a 3D model here to replace a character's built-in figure:
 
 1. Export the model as **glTF binary** (`.glb`), named after the character id:
-   `clockmaker.glb`, `professor.glb`, `doctor.glb`, `toymaker.glb`, `actress.glb`, `balloon.glb`.
+   `clockmaker.glb`, `professor.glb`, `doctor.glb`, `toymaker.glb`, `magician.glb`, `balloon.glb`.
 2. Add the id to `models.json`, for example `["clockmaker", "doctor"]`.
 3. Optional animations inside the file are picked up by name:
    a clip whose name contains `idle`, one with `walk` or `run`, and one with `attack`, `slash` or `punch`.

@@ -10,6 +10,7 @@
 //   'S' survivor start                   'X' possible hatch spot
 //   'K' big prop (tent, crate stack)     'O' round landmark (carousel, water tower)
 //   ',' path and '=' rails: floor, only painted differently
+//   'Y' roller coaster station (floor; the elevated track joins the stations in a loop)
 
 export const TILE = 40;
 
@@ -34,6 +35,8 @@ export interface MapData {
   hunterSpawn: Spot;
   survivorSpawns: Spot[];
   hatchSpots: Spot[];
+  /** Roller coaster stations in loop order (empty when the map has none). */
+  coaster: Spot[];
 }
 
 export type Theme = 'plain' | 'carnival' | 'train';
@@ -60,7 +63,7 @@ export function parseMap(src: MapSource): MapData {
   const m: MapData = {
     id: src.id, name: src.name, theme: src.theme ?? 'plain', w, h, tiles,
     windows: [], pallets: [], radios: [], cages: [], gates: [],
-    hunterSpawn: center(1, 1), survivorSpawns: [], hatchSpots: [],
+    hunterSpawn: center(1, 1), survivorSpawns: [], hatchSpots: [], coaster: [],
   };
   const gateTiles: Spot[] = [];
   for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) {
@@ -73,6 +76,7 @@ export function parseMap(src: MapSource): MapData {
     else if (c === 'H') m.hunterSpawn = center(tx, ty);
     else if (c === 'S') m.survivorSpawns.push(center(tx, ty));
     else if (c === 'X') m.hatchSpots.push(center(tx, ty));
+    else if (c === 'Y') m.coaster.push(center(tx, ty));
   }
   // Group touching gate tiles into gates. The lever is on the floor side, the exit on the 'E' side.
   const used = new Set<number>();
@@ -100,6 +104,10 @@ export function parseMap(src: MapSource): MapData {
     m.gates.push({ tiles: group, lever: { x: inside.x, y: inside.y }, out: { x: out.x, y: out.y } });
   }
   if (m.survivorSpawns.length === 0) throw new Error('Map needs at least one S');
+  // Coaster stations go round the map centre in order, so the track is a loop that never crosses itself.
+  const cx = (w * TILE) / 2, cy = (h * TILE) / 2;
+  m.coaster.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+  if (m.coaster.length === 1) throw new Error('A roller coaster needs at least two stations');
   return m;
 }
 
